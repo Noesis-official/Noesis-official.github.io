@@ -1,36 +1,8 @@
 // ============================================================
 //  NOESIS — login.js
-//  Simula el inicio de sesión usando localStorage.
-//  No hay backend real: todo vive en el navegador.
-//
-//  Estructura leída de localStorage:
-//  - "noesis_users"   -> arreglo de usuarios registrados
-//                        [{ id, name, email, password, university, location, createdAt }]
-//  - "noesis_session" -> { email } del usuario con sesión activa
+//  Inicio de sesión contra el backend (Noesis API, ver api.js).
+//  El token de sesión se guarda en localStorage ("noesis_token").
 // ============================================================
-
-const USERS_KEY = "noesis_users";
-const SESSION_KEY = "noesis_session";
-
-// -----------------------------------------------
-// HELPERS DE ALMACENAMIENTO (localStorage)
-// -----------------------------------------------
-function getUsers() {
-  try {
-    return JSON.parse(localStorage.getItem(USERS_KEY)) || [];
-  } catch {
-    return [];
-  }
-}
-
-function findUserByEmail(email) {
-  const normalized = email.trim().toLowerCase();
-  return getUsers().find(u => u.email.toLowerCase() === normalized);
-}
-
-function setSession(email) {
-  localStorage.setItem(SESSION_KEY, JSON.stringify({ email }));
-}
 
 // -----------------------------------------------
 // TRADUCCIONES
@@ -45,9 +17,10 @@ const translations = {
     login_btn: "Iniciar sesión",
     no_account_yet: "¿No tienes cuenta todavía?",
     go_register: "Regístrate aquí",
-    login_hint: "Simulado con localStorage — no se envía a ningún servidor.",
+    login_hint: "Tu sesión se verifica con el servidor de Noesis.",
     err_required: "Por favor completa todos los campos.",
     err_login_invalid: "Correo o contraseña incorrectos.",
+    err_network: "No se pudo conectar con el servidor. ¿Está encendido el backend?",
     toast_welcome_back: "¡Bienvenido de nuevo!",
     active_session_text: "Ya tienes una sesión activa —",
     active_session_link: "ir a tu perfil"
@@ -61,9 +34,10 @@ const translations = {
     login_btn: "Log in",
     no_account_yet: "Don't have an account yet?",
     go_register: "Register here",
-    login_hint: "Simulated with localStorage — nothing is sent to a server.",
+    login_hint: "Your session is verified by the Noesis server.",
     err_required: "Please fill in all fields.",
     err_login_invalid: "Incorrect email or password.",
+    err_network: "Could not reach the server. Is the backend running?",
     toast_welcome_back: "Welcome back!",
     active_session_text: "You already have an active session —",
     active_session_link: "go to your profile"
@@ -176,7 +150,7 @@ const loginForm = document.getElementById('loginForm');
 const loginError = document.getElementById('loginError');
 
 if (loginForm) {
-  loginForm.addEventListener('submit', (e) => {
+  loginForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     clearFormError(loginError);
 
@@ -188,33 +162,37 @@ if (loginForm) {
       return;
     }
 
-    const user = findUserByEmail(email);
+    const submitBtn = loginForm.querySelector('button[type="submit"]');
+    submitBtn.disabled = true;
 
-    if (!user || user.password !== password) {
-      showFormError(loginForm, loginError, t('err_login_invalid'));
-      return;
+    try {
+      const { token, user } = await NoesisAPI.login(email, password);
+      NoesisAPI.saveSession(token, user);
+      showToast(t('toast_welcome_back'));
+      setTimeout(() => { window.location.href = 'perfil.html'; }, 600);
+    } catch (err) {
+      const msg = err.status === 0 ? t('err_network')
+                : err.status === 401 ? t('err_login_invalid')
+                : (err.message || t('err_login_invalid'));
+      showFormError(loginForm, loginError, msg);
+      submitBtn.disabled = false;
     }
-
-    setSession(user.email);
-    showToast(t('toast_welcome_back'));
-    setTimeout(() => { window.location.href = 'perfil.html'; }, 600);
   });
 }
 
 // -----------------------------------------------
 // Si ya hay una sesión activa, ofrecemos ir directo al perfil
 // -----------------------------------------------
-(function showActiveSessionBanner() {
+(async function showActiveSessionBanner() {
+  if (!NoesisAPI.getToken()) return;
   try {
-    const session = JSON.parse(localStorage.getItem(SESSION_KEY));
-    if (session && session.email && findUserByEmail(session.email)) {
-      const banner = document.createElement('div');
-      banner.className = 'auth-session-banner';
-      banner.innerHTML = `<i class="fa-solid fa-circle-check"></i> ${t('active_session_text')} <a href="perfil.html">${t('active_session_link')}</a>`;
-      const panel = document.querySelector('.auth-panel');
-      if (panel) panel.insertBefore(banner, panel.firstChild);
-    }
-  } catch { /* noop */ }
+    await NoesisAPI.me(); // confirma con el servidor que el token sigue vigente
+    const banner = document.createElement('div');
+    banner.className = 'auth-session-banner';
+    banner.innerHTML = `<i class="fa-solid fa-circle-check"></i> ${t('active_session_text')} <a href="perfil.html">${t('active_session_link')}</a>`;
+    const panel = document.querySelector('.auth-panel');
+    if (panel) panel.insertBefore(banner, panel.firstChild);
+  } catch { /* sin sesión válida: no mostramos nada */ }
 })();
 
 // -----------------------------------------------

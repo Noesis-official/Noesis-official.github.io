@@ -159,13 +159,14 @@ const translations = {
     publish_desc_label: "Descripción",
     publish_image_label: "Foto de la portada",
     publish_submit_btn: "Publicar libro",
-    publish_hint: "Simulado con localStorage — tu publicación solo se guarda en este navegador.",
+    publish_hint: "Tu publicación se guarda en Noesis y la verán todos los estudiantes.",
     publish_err_required: "Por favor completa todos los campos y elige una categoría.",
     publish_login_required: "Inicia sesión para publicar un libro.",
     publish_success: "¡Libro publicado con éxito! 🎉",
     delete_listing_btn: "Eliminar publicación",
     delete_confirm: "¿Seguro que quieres eliminar esta publicación?",
     delete_success: "Publicación eliminada.",
+    err_network: "No se pudo conectar con el servidor. ¿Está encendido el backend?",
     card_mine_badge: "Tuyo",
     cart_title: "Tu carrito",
     cart_empty_msg: "Tu carrito está vacío",
@@ -227,13 +228,14 @@ const translations = {
     publish_desc_label: "Description",
     publish_image_label: "Cover photo",
     publish_submit_btn: "Publish book",
-    publish_hint: "Simulated with localStorage — your listing is only saved on this browser.",
+    publish_hint: "Your listing is posted on Noesis and every student will see it.",
     publish_err_required: "Please fill in all fields and choose a category.",
     publish_login_required: "Log in to publish a book.",
     publish_success: "Book published successfully! 🎉",
     delete_listing_btn: "Delete listing",
     delete_confirm: "Are you sure you want to delete this listing?",
     delete_success: "Listing deleted.",
+    err_network: "Could not reach the server. Is the backend running?",
     card_mine_badge: "Yours",
     cart_title: "Your cart",
     cart_empty_msg: "Your cart is empty",
@@ -272,27 +274,52 @@ const categoryTags = {
 };
 
 /* -----------------------------------------------
-   LIBROS PUBLICADOS POR USUARIOS (localStorage)
-   Se guardan aparte del catálogo de ejemplo y se combinan con
-   él al momento de renderizar (misma lógica que marketplace.js).
+   LIBROS PUBLICADOS POR USUARIOS (backend)
+   Vienen de GET /api/books y se combinan con el catálogo de
+   ejemplo al momento de renderizar. Así lo que publica un
+   estudiante lo ve TODO el mundo, no solo su navegador.
 ----------------------------------------------- */
-const USER_BOOKS_KEY = "noesis_user_books";
 const USERS_KEY = "noesis_users";
 const SESSION_KEY = "noesis_session";
 
-function loadUserBooks() {
-  try {
-    return JSON.parse(localStorage.getItem(USER_BOOKS_KEY)) || [];
-  } catch {
-    return [];
-  }
+let apiBooks = [];
+
+// Los textos escritos por usuarios nunca se insertan crudos en innerHTML
+function escapeHTML(str) {
+  return String(str ?? '').replace(/[&<>"']/g, c => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
 }
 
-function saveUserBooks(list) {
-  localStorage.setItem(USER_BOOKS_KEY, JSON.stringify(list));
+// Libro del servidor -> forma que usa esta página
+function mapApiBook(row) {
+  const cat = categoryTags[row.category];
+  const created = row.created_at || '';
+  const where = row.seller_location || 'David, Chiriquí';
+  return {
+    id: 'b_' + row.id,         // texto no numérico: no choca con las claves del catálogo ni del marketplace
+    apiId: row.id,
+    ownerId: row.seller_id,
+    category: row.category,
+    tag: cat ? { es: cat.es, en: cat.en } : { es: row.category, en: row.category },
+    title: { es: row.title, en: row.title },
+    image: row.image,
+    price: row.price,
+    seller: row.seller_name,
+    condition: CONDITION_LABELS[row.condition] || { es: row.condition, en: row.condition },
+    location: { es: where, en: where },
+    description: { es: row.description || '', en: row.description || '' },
+    createdAt: created.includes('T') ? created : created.replace(' ', 'T') + 'Z'
+  };
+}
+
+// Se mantiene el nombre para no tocar el resto del código
+function loadUserBooks() {
+  return apiBooks;
 }
 
 function getCurrentUser() {
+  if (!NoesisAPI.getToken()) return null; // sin token no hay sesión
   try {
     const session = JSON.parse(localStorage.getItem(SESSION_KEY));
     if (!session || !session.email) return null;
@@ -301,6 +328,10 @@ function getCurrentUser() {
   } catch {
     return null;
   }
+}
+
+function isMyBook(book, user) {
+  return !!(user && book.ownerId != null && book.ownerId === user.id);
 }
 
 // Combina el catálogo de ejemplo con los libros publicados por
@@ -1115,23 +1146,24 @@ function renderBooks() {
       card.className = 'book-card';
       card.dataset.id = book.id;
       const currentUser = getCurrentUser();
-      const isMine = currentUser && book.ownerEmail === currentUser.email;
+      const isMine = isMyBook(book, currentUser);
+      const isDataImg = /^data:/i.test(book.image);
       card.innerHTML = `
         ${isMine ? `<span class="card-mine-badge">${translations[currentLang].card_mine_badge}</span>` : ''}
         <div class="book-cover">
-          <img src="${bookImgSrc(book.image)}" alt="${book.title[currentLang]}" loading="lazy"
-               data-orig-src="${book.image}"
+          <img src="${escapeHTML(bookImgSrc(book.image))}" alt="${escapeHTML(book.title[currentLang])}" loading="lazy"
+               data-orig-src="${isDataImg ? '' : escapeHTML(book.image)}"
                onerror="if(!tryNextExt(this)) this.parentElement.classList.add('img-missing')">
           <div class="img-placeholder">
             <i class="fa-solid fa-image"></i>
-            <span>${book.image}</span>
+            <span>${isDataImg ? '' : escapeHTML(book.image)}</span>
           </div>
           <div class="book-cover-overlay" data-i18n-inline="view_details">
             ${currentLang === 'es' ? 'Ver detalles' : 'View details'}
           </div>
         </div>
         <div class="book-card-info">
-          <span class="book-card-title">${book.title[currentLang]}</span>
+          <span class="book-card-title">${escapeHTML(book.title[currentLang])}</span>
           <span class="book-card-price">${formatPrice(book.price)}</span>
         </div>
       `;
@@ -1261,25 +1293,29 @@ function openModal(book) {
 
   // ---- Botón de eliminar publicación (solo si el libro es tuyo) ----
   const currentUser = getCurrentUser();
-  const isMine = currentUser && book.ownerEmail === currentUser.email;
+  const isMine = isMyBook(book, currentUser);
 
   bookModalAddCart.style.display = isMine ? 'none' : '';
   bookModalContact.style.display = isMine ? 'none' : '';
   deleteListingBtn.style.display = isMine ? '' : 'none';
 
   if (isMine) {
-    deleteListingBtn.onclick = () => {
+    deleteListingBtn.onclick = async () => {
       if (!window.confirm(translations[currentLang].delete_confirm)) return;
 
-      const userBooks = loadUserBooks().filter(b => b.id !== book.id);
-      saveUserBooks(userBooks);
+      try {
+        await NoesisAPI.deleteBook(book.apiId);
+      } catch (err) {
+        showGlobalToast(err.status === 0 ? translations[currentLang].err_network : (err.message || translations[currentLang].err_network));
+        return;
+      }
 
-      // Si el libro eliminado estaba en el carrito de alguien, lo quitamos
+      // Si el libro eliminado estaba en el carrito, lo quitamos
       // para no dejar una fila "fantasma" apuntando a un libro inexistente.
       removeFromCart(book.id);
 
       closeModal();
-      renderBooks();
+      await loadApiBooks();
       showGlobalToast(translations[currentLang].delete_success);
     };
   }
@@ -1490,17 +1526,17 @@ function renderCart({ pulse = false } = {}) {
       const row = document.createElement('div');
       row.className = 'cart-item';
       row.innerHTML = `
-        <div class="cart-item-img"><img src="${bookImgSrc(info.image)}" alt="${info.title}" data-orig-src="${info.image}" onerror="if(!tryNextExt(this)) this.style.opacity=0"></div>
+        <div class="cart-item-img"><img src="${escapeHTML(bookImgSrc(info.image))}" alt="${escapeHTML(info.title)}" data-orig-src="${/^data:/i.test(info.image) ? '' : escapeHTML(info.image)}" onerror="if(!tryNextExt(this)) this.style.opacity=0"></div>
         <div class="cart-item-info">
-          <span class="cart-item-name">${info.title}</span>
+          <span class="cart-item-name">${escapeHTML(info.title)}</span>
           <span class="cart-item-price">${formatPrice(info.price * item.qty)}</span>
           <div class="cart-item-qty">
-            <button type="button" class="qty-btn" data-action="minus" data-key="${item.key}" aria-label="-">−</button>
+            <button type="button" class="qty-btn" data-action="minus" data-key="${escapeHTML(item.key)}" aria-label="-">−</button>
             <span class="qty-value">${item.qty}</span>
-            <button type="button" class="qty-btn" data-action="plus" data-key="${item.key}" aria-label="+">+</button>
+            <button type="button" class="qty-btn" data-action="plus" data-key="${escapeHTML(item.key)}" aria-label="+">+</button>
           </div>
         </div>
-        <button type="button" class="cart-item-remove" data-action="remove" data-key="${item.key}" aria-label="Eliminar">
+        <button type="button" class="cart-item-remove" data-action="remove" data-key="${escapeHTML(item.key)}" aria-label="Eliminar">
           <i class="fa-solid fa-trash"></i>
         </button>
       `;
@@ -1583,10 +1619,8 @@ window.addEventListener('storage', (e) => {
 
 /* -----------------------------------------------
    PUBLICAR UN LIBRO
-   Requiere sesión activa. El libro se guarda en localStorage
-   ("noesis_user_books") y se combina con el catálogo de ejemplo
-   al renderizar el grid (misma lógica que el "Vender" de
-   marketplace.js, adaptada a un solo campo de categoría por libro).
+   Requiere sesión activa. El libro se guarda en el servidor
+   (POST /api/books) y se combina con el catálogo de ejemplo.
 ----------------------------------------------- */
 const sellBtn = document.getElementById('sellBtn');
 const publishModal = document.getElementById('publishModal');
@@ -1689,7 +1723,35 @@ function showPublishError(message) {
   publishForm.classList.add('publish-shake');
 }
 
-publishForm.addEventListener('submit', (e) => {
+// Reduce la portada antes de enviarla (máx. 900 px, JPEG) para que la
+// publicación sea liviana: una foto de celular puede pesar varios MB.
+function fileToResizedDataURL(file, maxSize = 900, quality = 0.82) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reject;
+    reader.onload = () => {
+      const original = reader.result;
+      const img = new Image();
+      img.onerror = () => resolve(original);
+      img.onload = () => {
+        const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext && canvas.getContext('2d');
+        if (!ctx) return resolve(original);
+        ctx.fillStyle = '#ffffff'; // fondo blanco para PNG con transparencia
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.src = original;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+publishForm.addEventListener('submit', async (e) => {
   e.preventDefault();
 
   const user = getCurrentUser();
@@ -1711,37 +1773,24 @@ publishForm.addEventListener('submit', (e) => {
     return;
   }
 
-  // Convierte la portada a base64 (Data URL) para poder guardarla en
-  // localStorage, ya que no hay un servidor/backend real donde subirla.
-  const reader = new FileReader();
-  reader.onload = (ev) => {
-    const imageDataUrl = ev.target.result;
-    const catLabel = categoryTags[selectedCategory];
+  const submitBtn = publishForm.querySelector('button[type="submit"]');
+  if (submitBtn) submitBtn.disabled = true;
 
-    const newBook = {
-      id: 'u_' + Date.now().toString(36),
-      category: selectedCategory,
-      tag: { es: catLabel.es, en: catLabel.en },
-      title: { es: title, en: title },
-      image: imageDataUrl,
-      price,
-      seller: user.name,
-      condition: CONDITION_LABELS[conditionValue] || { es: conditionValue, en: conditionValue },
-      location: { es: user.location || 'David, Chiriquí', en: user.location || 'David, Chiriquí' },
-      ownerEmail: user.email,
-      description: { es: description, en: description },
-      createdAt: new Date().toISOString()
-    };
-
-    const userBooks = loadUserBooks();
-    userBooks.push(newBook);
-    saveUserBooks(userBooks);
-
+  try {
+    const image = await fileToResizedDataURL(file);
+    await NoesisAPI.createBook({
+      title, description, price, image,
+      condition: conditionValue,
+      category: selectedCategory
+    });
+    await loadApiBooks();
     publishModal.classList.remove('show');
-    renderBooks();
     showGlobalToast(translations[currentLang].publish_success);
-  };
-  reader.readAsDataURL(file);
+  } catch (err) {
+    showPublishError(err.status === 0 ? translations[currentLang].err_network : (err.message || translations[currentLang].publish_err_required));
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
+  }
 });
 
 /* -----------------------------------------------
@@ -1799,21 +1848,43 @@ document.addEventListener('click', (e) => {
 });
 
 /* -----------------------------------------------
-   SESIÓN SIMULADA — mismo comportamiento que en index.js
+   SESIÓN (token del backend)
 ----------------------------------------------- */
-(function syncUserNavIcon() {
+function syncUserNavIcon() {
   const userNavBtn = document.getElementById('userNavBtn');
   if (!userNavBtn) return;
+  const loggedIn = !!getCurrentUser();
+  userNavBtn.href = loggedIn ? 'perfil.html' : 'login.html';
+  userNavBtn.title = loggedIn ? 'Mi perfil' : 'Iniciar sesión / Registrarse';
+}
+syncUserNavIcon();
+
+/* -----------------------------------------------
+   CARGA DE DATOS DEL SERVIDOR
+   La página se ve de inmediato con el catálogo de ejemplo y,
+   cuando llegan los libros del servidor, se vuelve a pintar.
+----------------------------------------------- */
+async function loadApiBooks() {
   try {
-    const session = JSON.parse(localStorage.getItem('noesis_session'));
-    const users = JSON.parse(localStorage.getItem('noesis_users')) || [];
-    const loggedIn = session && users.some(u => u.email === session.email);
-    userNavBtn.href = loggedIn ? 'perfil.html' : 'login.html';
-    userNavBtn.title = loggedIn ? 'Mi perfil' : 'Iniciar sesión / Registrarse';
+    apiBooks = (await NoesisAPI.getBooks()).map(mapApiBook);
   } catch {
-    userNavBtn.href = 'login.html';
+    apiBooks = []; // sin conexión: queda solo el catálogo de ejemplo
   }
-})();
+  renderBooks();
+  renderCart();
+}
+
+async function initApiData() {
+  const booksLoad = loadApiBooks();
+  if (NoesisAPI.getToken()) {
+    try {
+      NoesisAPI.cacheUser(await NoesisAPI.me()); // confirma que el token sigue vigente
+    } catch { /* token vencido: api.js ya cerró la sesión */ }
+  }
+  syncUserNavIcon();
+  await booksLoad;
+  renderBooks(); // ahora que se conoce al usuario, marca "Tuyo" en sus libros
+}
 
 /* -----------------------------------------------
    INICIALIZACIÓN
@@ -1821,3 +1892,4 @@ document.addEventListener('click', (e) => {
 setLanguage(currentLang);
 renderBooks();
 renderCart();
+initApiData();

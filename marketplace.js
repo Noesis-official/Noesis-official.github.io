@@ -163,27 +163,50 @@ const products = [
 ];
 
 // -----------------------------------------------
-// PRODUCTOS PUBLICADOS POR USUARIOS (localStorage)
-// Se guardan aparte del catálogo de ejemplo y se combinan
-// con él al momento de renderizar el grid.
+// PRODUCTOS PUBLICADOS POR USUARIOS (backend)
+// Vienen de GET /api/products y se combinan con el catálogo
+// de ejemplo al momento de renderizar el grid. Así lo que
+// publica un usuario lo ve TODO el mundo, no solo su navegador.
 // -----------------------------------------------
-const USER_PRODUCTS_KEY = "noesis_user_products";
 const USERS_KEY = "noesis_users";
 const SESSION_KEY = "noesis_session";
 
-function loadUserProducts() {
-  try {
-    return JSON.parse(localStorage.getItem(USER_PRODUCTS_KEY)) || [];
-  } catch {
-    return [];
-  }
+let apiProducts = [];
+
+// Los textos escritos por usuarios nunca se insertan crudos en innerHTML
+function escapeHTML(str) {
+  return String(str ?? '').replace(/[&<>"']/g, c => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
 }
 
-function saveUserProducts(list) {
-  localStorage.setItem(USER_PRODUCTS_KEY, JSON.stringify(list));
+// Producto del servidor -> forma que usa esta página
+function mapApiProduct(row) {
+  const created = row.created_at || '';
+  return {
+    id: 'p_' + row.id,          // texto no numérico: no se confunde con el índice del catálogo fijo
+    apiId: row.id,
+    ownerId: row.seller_id,
+    name: row.title,
+    icon: 'fa-solid fa-box',
+    image: row.image,
+    gallery: [row.image],
+    price: row.price,
+    condition: row.condition,
+    tags: row.tags || [],
+    seller: { name: row.seller_name, university: row.seller_university || '', location: row.seller_location || '' },
+    description: { es: row.description || '', en: row.description || '' },
+    createdAt: created.includes('T') ? created : created.replace(' ', 'T') + 'Z'
+  };
+}
+
+// Se mantiene el nombre para no tocar el resto del código
+function loadUserProducts() {
+  return apiProducts;
 }
 
 function getCurrentUser() {
+  if (!NoesisAPI.getToken()) return null; // sin token no hay sesión
   try {
     const session = JSON.parse(localStorage.getItem(SESSION_KEY));
     if (!session || !session.email) return null;
@@ -192,6 +215,10 @@ function getCurrentUser() {
   } catch {
     return null;
   }
+}
+
+function isMyProduct(product, user) {
+  return !!(user && product.ownerId != null && product.ownerId === user.id);
 }
 
 // Combina el catálogo de ejemplo con las publicaciones de usuarios.
@@ -265,13 +292,14 @@ const translations = {
     publish_desc_label: "Descripción",
     publish_image_label: "Foto del producto",
     publish_submit_btn: "Publicar producto",
-    publish_hint: "Simulado con localStorage — tu publicación solo se guarda en este navegador.",
+    publish_hint: "Tu publicación se guarda en Noesis y la verán todos los estudiantes.",
     publish_err_required: "Por favor completa todos los campos y elige al menos una categoría.",
     publish_login_required: "Inicia sesión para publicar un producto.",
     publish_success: "¡Producto publicado con éxito! 🎉",
     delete_listing_btn: "Eliminar publicación",
     delete_confirm: "¿Seguro que quieres eliminar esta publicación?",
     delete_success: "Publicación eliminada.",
+    err_network: "No se pudo conectar con el servidor. ¿Está encendido el backend?",
     card_mine_badge: "Tuyo",
     notif_panel_title: "Novedades",
     notif_new_msg: "Hay {count} publicaciones nuevas desde tu última visita",
@@ -337,13 +365,14 @@ const translations = {
     publish_desc_label: "Description",
     publish_image_label: "Product photo",
     publish_submit_btn: "Publish product",
-    publish_hint: "Simulated with localStorage — your listing is only saved on this browser.",
+    publish_hint: "Your listing is posted on Noesis and every student will see it.",
     publish_err_required: "Please fill in all fields and choose at least one category.",
     publish_login_required: "Log in to publish a product.",
     publish_success: "Product published successfully! 🎉",
     delete_listing_btn: "Delete listing",
     delete_confirm: "Are you sure you want to delete this listing?",
     delete_success: "Listing deleted.",
+    err_network: "Could not reach the server. Is the backend running?",
     card_mine_badge: "Yours",
     notif_panel_title: "What's new",
     notif_new_msg: "There are {count} new listings since your last visit",
@@ -414,18 +443,18 @@ function renderProducts(entries, { animate = true } = {}) {
     const displayName = productNamesTranslations[lang][product.name] || product.name;
     const detailsLabel = translations[lang].details_btn;
     const seller = product.seller;
-    const isMine = currentUser && product.ownerEmail === currentUser.email;
+    const isMine = isMyProduct(product, currentUser);
 
     card.innerHTML = `
 ${isMine ? `<span class="card-mine-badge">${translations[lang].card_mine_badge}</span>` : ''}
 <div class="card-icon-wrap">
-    <img src="${product.image}" alt="${displayName}">
+    <img src="${escapeHTML(product.image)}" alt="${escapeHTML(displayName)}">
 </div>
-    <span class="card-name">${displayName}</span>
+    <span class="card-name">${escapeHTML(displayName)}</span>
     ${seller ? `
     <div class="card-seller">
       <i class="fa-solid fa-user"></i>
-      <span>${seller.name} · ${seller.university}</span>
+      <span>${escapeHTML(seller.name)} · ${escapeHTML(seller.university)}</span>
     </div>` : ''}
     <button class="card-btn" type="button">${detailsLabel}</button>
   `;
@@ -471,7 +500,7 @@ function populateUniversityFilter() {
 
   const lang = localStorage.getItem('noesis_lang') || 'es';
   universityFilterSelect.innerHTML = `<option value="all" data-i18n="filter_all_universities">${translations[lang].filter_all_universities}</option>` +
-    universities.map(u => `<option value="${u}">${u}</option>`).join('');
+    universities.map(u => `<option value="${escapeHTML(u)}">${escapeHTML(u)}</option>`).join('');
 
   // Conserva la selección previa si sigue existiendo en la lista
   if ([...universityFilterSelect.options].some(o => o.value === selected)) {
@@ -597,8 +626,9 @@ const notifPanel = document.getElementById('notifPanel');
 const notifPanelBody = document.getElementById('notifPanelBody');
 
 function countNewListingsSince(lastVisitDate) {
+  const me = getCurrentUser();
   return loadUserProducts().filter(p => {
-    if (!p.createdAt) return false;
+    if (!p.createdAt || isMyProduct(p, me)) return false;
     const created = new Date(p.createdAt);
     return !isNaN(created) && created > lastVisitDate;
   }).length;
@@ -750,7 +780,11 @@ function openModal(product) {
     thumb.type = 'button';
     thumb.className = 'gallery-item' + (i === 0 ? ' active' : '');
     thumb.style.animationDelay = `${i * 60}ms`;
-    thumb.innerHTML = `<img src="${src}" alt="${displayName} ${i + 1}" onerror="this.onerror=null;this.src='${product.image}';">`;
+    const thumbImg = document.createElement('img');
+    thumbImg.src = src;
+    thumbImg.alt = `${displayName} ${i + 1}`;
+    thumbImg.onerror = () => { thumbImg.onerror = null; thumbImg.src = product.image; };
+    thumb.appendChild(thumbImg);
 
     thumb.addEventListener('click', () => {
       modalGallery.querySelectorAll('.gallery-item').forEach(el => el.classList.remove('active'));
@@ -770,9 +804,9 @@ function openModal(product) {
         <div class="modal-seller">
           <div class="modal-seller-avatar"><i class="fa-solid fa-user"></i></div>
           <div class="modal-seller-info">
-            <span class="modal-seller-name">${product.seller.name}</span>
-            <span class="modal-seller-meta"><i class="fa-solid fa-graduation-cap"></i> ${product.seller.university}</span>
-            <span class="modal-seller-meta"><i class="fa-solid fa-location-dot"></i> ${product.seller.location}</span>
+            <span class="modal-seller-name">${escapeHTML(product.seller.name)}</span>
+            <span class="modal-seller-meta"><i class="fa-solid fa-graduation-cap"></i> ${escapeHTML(product.seller.university)}</span>
+            <span class="modal-seller-meta"><i class="fa-solid fa-location-dot"></i> ${escapeHTML(product.seller.location)}</span>
           </div>
         </div>
       `;
@@ -801,7 +835,7 @@ function openModal(product) {
 
   // ---- Botón de eliminar publicación (solo si el producto es tuyo) ----
   const currentUser = getCurrentUser();
-  const isMine = currentUser && product.ownerEmail === currentUser.email;
+  const isMine = isMyProduct(product, currentUser);
 
   deleteListingBtn.style.display = isMine ? '' : 'none';
   addToCartBtn.style.display = isMine ? 'none' : '';
@@ -809,20 +843,23 @@ function openModal(product) {
   if (contactSellerBtn) contactSellerBtn.style.display = (isMine || !product.seller) ? 'none' : '';
 
   if (isMine) {
-    deleteListingBtn.onclick = () => {
+    deleteListingBtn.onclick = async () => {
       const lang2 = localStorage.getItem('noesis_lang') || 'es';
       if (!window.confirm(translations[lang2].delete_confirm)) return;
 
-      const userProducts = loadUserProducts().filter(p => p.id !== product.id);
-      saveUserProducts(userProducts);
+      try {
+        await NoesisAPI.deleteProduct(product.apiId);
+      } catch (err) {
+        showToast(err.status === 0 ? translations[lang2].err_network : (err.message || translations[lang2].err_network));
+        return;
+      }
 
-      // Si el producto eliminado estaba en el carrito de alguien, lo quitamos
+      // Si el producto eliminado estaba en el carrito, lo quitamos
       // para no dejar una fila "fantasma" apuntando a un producto inexistente.
       if (typeof removeFromCart === 'function') removeFromCart(product.id);
 
       modal.classList.remove('show');
-      if (typeof populateUniversityFilter === 'function') populateUniversityFilter();
-      refreshGrid(false);
+      await loadApiProducts();
       showToast(translations[lang2].delete_success);
     };
   }
@@ -1072,17 +1109,17 @@ function renderCart({ pulse = false } = {}) {
       const row = document.createElement('div');
       row.className = 'cart-item';
       row.innerHTML = `
-        <div class="cart-item-img"><img src="${info.image}" alt="${info.title}" onerror="this.style.opacity=0"></div>
+        <div class="cart-item-img"><img src="${escapeHTML(info.image)}" alt="${escapeHTML(info.title)}" onerror="this.style.opacity=0"></div>
         <div class="cart-item-info">
-          <span class="cart-item-name">${info.title}</span>
+          <span class="cart-item-name">${escapeHTML(info.title)}</span>
           <span class="cart-item-price">${formatPrice(info.price * qty)}</span>
           <div class="cart-item-qty">
-            <button type="button" class="qty-btn" data-action="minus" data-key="${key}" aria-label="-">−</button>
+            <button type="button" class="qty-btn" data-action="minus" data-key="${escapeHTML(key)}" aria-label="-">−</button>
             <span class="qty-value">${qty}</span>
-            <button type="button" class="qty-btn" data-action="plus" data-key="${key}" aria-label="+">+</button>
+            <button type="button" class="qty-btn" data-action="plus" data-key="${escapeHTML(key)}" aria-label="+">+</button>
           </div>
         </div>
-        <button type="button" class="cart-item-remove" data-action="remove" data-key="${key}" aria-label="Eliminar">
+        <button type="button" class="cart-item-remove" data-action="remove" data-key="${escapeHTML(key)}" aria-label="Eliminar">
           <i class="fa-solid fa-trash"></i>
         </button>
       `;
@@ -1194,9 +1231,8 @@ window.addEventListener('storage', (e) => {
 
 // -----------------------------------------------
 // PUBLICAR UN PRODUCTO
-// Requiere sesión activa. El producto se guarda en
-// localStorage ("noesis_user_products") y se combina con
-// el catálogo de ejemplo al renderizar el grid.
+// Requiere sesión activa. El producto se guarda en el servidor
+// (POST /api/products) y se combina con el catálogo de ejemplo.
 // -----------------------------------------------
 const sellBtn = document.getElementById('sellBtn');
 const publishModal = document.getElementById('publishModal');
@@ -1295,8 +1331,36 @@ function showPublishError(message) {
   publishForm.classList.add('publish-shake');
 }
 
+// Reduce la foto antes de enviarla (máx. 900 px, JPEG) para que la
+// publicación sea liviana: una foto de celular puede pesar varios MB.
+function fileToResizedDataURL(file, maxSize = 900, quality = 0.82) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reject;
+    reader.onload = () => {
+      const original = reader.result;
+      const img = new Image();
+      img.onerror = () => resolve(original);
+      img.onload = () => {
+        const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext && canvas.getContext('2d');
+        if (!ctx) return resolve(original);
+        ctx.fillStyle = '#ffffff'; // fondo blanco para PNG con transparencia
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.src = original;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 if (publishForm) {
-  publishForm.addEventListener('submit', (e) => {
+  publishForm.addEventListener('submit', async (e) => {
     e.preventDefault();
 
     const lang = localStorage.getItem('noesis_lang') || 'es';
@@ -1320,37 +1384,20 @@ if (publishForm) {
       return;
     }
 
-    // Convierte la imagen a base64 (Data URL) para poder guardarla en localStorage,
-    // ya que no hay un servidor/backend real donde subir archivos.
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const imageDataUrl = ev.target.result;
+    const submitBtn = publishForm.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
 
-      const newProduct = {
-        id: 'u_' + Date.now().toString(36),
-        name,
-        icon: 'fa-solid fa-box',
-        image: imageDataUrl,
-        gallery: [imageDataUrl],
-        price,
-        condition,
-        tags: selectedTags,
-        seller: { name: user.name, university: user.university, location: user.location },
-        ownerEmail: user.email,
-        description: { es: description, en: description },
-        createdAt: new Date().toISOString()
-      };
-
-      const userProducts = loadUserProducts();
-      userProducts.push(newProduct);
-      saveUserProducts(userProducts);
-
+    try {
+      const image = await fileToResizedDataURL(file);
+      await NoesisAPI.createProduct({ title: name, description, price, condition, tags: selectedTags, image });
+      await loadApiProducts({ animate: false });
       publishModal.classList.remove('show');
-      if (typeof populateUniversityFilter === 'function') populateUniversityFilter();
-      refreshGrid(false);
       showToast(translations[lang].publish_success);
-    };
-    reader.readAsDataURL(file);
+    } catch (err) {
+      showPublishError(err.status === 0 ? translations[lang].err_network : (err.message || translations[lang].publish_err_required));
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
   });
 }
 
@@ -1460,23 +1507,53 @@ const savedLang = localStorage.getItem('noesis_lang') || 'es';
 setLanguage(savedLang);
 
 // -----------------------------------------------
-// SESIÓN SIMULADA (localStorage)
+// SESIÓN (token del backend)
 // Si hay un usuario con sesión activa, el ícono de usuario
 // lleva al perfil en lugar de a la pantalla de inicio de sesión.
 // -----------------------------------------------
-(function syncUserNavIcon() {
+function syncUserNavIcon() {
   const userNavBtn = document.getElementById('userNavBtn');
   if (!userNavBtn) return;
   try {
-    const session = JSON.parse(localStorage.getItem('noesis_session'));
-    const users = JSON.parse(localStorage.getItem('noesis_users')) || [];
-    const loggedIn = session && users.some(u => u.email === session.email);
+    const loggedIn = !!getCurrentUser();
     userNavBtn.href = loggedIn ? 'perfil.html' : 'login.html';
     userNavBtn.title = loggedIn ? 'Mi perfil' : 'Iniciar sesión / Registrarse';
   } catch {
     userNavBtn.href = 'login.html';
   }
-})();
+}
+syncUserNavIcon();
+
+// -----------------------------------------------
+// CARGA DE DATOS DEL SERVIDOR
+// La página se ve de inmediato con el catálogo de ejemplo y,
+// cuando llegan los productos del servidor, se vuelve a pintar.
+// -----------------------------------------------
+async function loadApiProducts({ animate = false } = {}) {
+  try {
+    apiProducts = (await NoesisAPI.getProducts()).map(mapApiProduct);
+  } catch {
+    apiProducts = []; // sin conexión: queda solo el catálogo de ejemplo
+  }
+  populateUniversityFilter();
+  refreshGrid(animate);
+  updateBellUI(countNewListingsSince(lastVisitDate));
+  renderCart(); // por si hay productos del carrito que ya se pueden resolver
+}
+
+async function initApiData() {
+  const productsLoad = loadApiProducts();
+  if (NoesisAPI.getToken()) {
+    try {
+      NoesisAPI.cacheUser(await NoesisAPI.me()); // confirma que el token sigue vigente
+    } catch { /* token vencido: api.js ya cerró la sesión */ }
+  }
+  syncUserNavIcon();
+  await productsLoad;
+  refreshGrid(false); // ahora que se conoce al usuario, marca "Tuyo" en sus productos
+  updateBellUI(countNewListingsSince(lastVisitDate));
+}
+initApiData();
 
 // -----------------------------------------------
 // NAVBAR: sombra al hacer scroll (detalle visual)

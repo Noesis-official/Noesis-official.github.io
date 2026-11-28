@@ -214,9 +214,8 @@
 
 <!-- =============================================
      MODAL PARA PUBLICAR UN LIBRO
-     Requiere sesión activa (localStorage). Los libros publicados
-     se guardan bajo "noesis_user_books" y se combinan con el
-     catálogo de ejemplo al renderizar el grid.
+     Requiere sesión activa. Los libros publicados se guardan en el
+     servidor y se combinan con el catálogo de ejemplo.
 ============================================= -->
 <div class="modal" id="publishModal">
 <div class="modal-content publish-content">
@@ -275,7 +274,7 @@
 <span data-i18n="publish_submit_btn">Publicar libro</span>
 </button>
 
-<p class="publish-hint" data-i18n="publish_hint">Simulado con localStorage — tu publicación solo se guarda en este navegador.</p>
+<p class="publish-hint" data-i18n="publish_hint">Tu publicación se guarda en Noesis y la verán todos los estudiantes.</p>
 </form>
 
 </div>
@@ -331,6 +330,7 @@
 
 <div class="toast toast-global" id="globalToast"></div>
 
+<script src="api.js"></script>
 <script src="Books.js"></script>
 <script src="mascot-widget.js"></script>
 </body>

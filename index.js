@@ -10,6 +10,7 @@
     initMobileMenu();
     initLangSwitcher();
     initCart();
+    initUserNavIcon();
     initFaqAccordion();
     initFadeInSections();
     initContactForm();
@@ -294,7 +295,6 @@
 
     const wasPlaying = !video.paused;
     source.setAttribute("src", newSrc);
-    source.setAttribute("type", "video/webm");
     video.load();
     if (wasPlaying) {
       video.play().catch(() => {
@@ -362,9 +362,35 @@
   ===================================================== */
   const CART_KEY = "noesis_cart";
 
+  // Los textos que vienen de otros usuarios nunca se insertan crudos en innerHTML
+  function escapeHTML(str) {
+    return String(str == null ? "" : str).replace(/[&<>"']/g, (c) => (
+      { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
+    ));
+  }
+
+  // El carrito lo comparten index, marketplace y Books. Marketplace y Books
+  // guardan { key, qty, snapshot: { title, price, image } } y esta página usa
+  // { id, name, price, image, qty }. Aquí se completan los campos que faltan
+  // (sin quitar los originales) para que cualquier ítem se vea bien en las tres.
+  function normalizeCartItem(it) {
+    if (!it || !it.snapshot) return it;
+    let lang = "es";
+    try { lang = localStorage.getItem("noesis_lang") || "es"; } catch (e) { /* usa "es" */ }
+    const t = it.snapshot.title;
+    const name = t && typeof t === "object" ? (t[lang] || t.es || t.en || "") : (t || String(it.key));
+    return Object.assign({}, it, {
+      id: it.id != null ? it.id : it.key,
+      name: it.name || name,
+      price: it.price != null ? it.price : (Number(it.snapshot.price) || 0),
+      image: it.image || it.snapshot.image || "",
+    });
+  }
+
   function getCart() {
     try {
-      return JSON.parse(localStorage.getItem(CART_KEY)) || [];
+      const raw = JSON.parse(localStorage.getItem(CART_KEY)) || [];
+      return Array.isArray(raw) ? raw.map(normalizeCartItem) : [];
     } catch (e) {
       return [];
     }
@@ -414,10 +440,10 @@
     itemsWrap.innerHTML = cart
       .map(
         (item) => `
-      <div class="cart-item" data-id="${item.id}">
-        <div class="cart-item-img"><img src="${item.image || ""}" alt="${item.name}"></div>
+      <div class="cart-item" data-id="${escapeHTML(item.id)}">
+        <div class="cart-item-img"><img src="${escapeHTML(item.image || "")}" alt="${escapeHTML(item.name)}"></div>
         <div class="cart-item-info">
-          <span class="cart-item-name">${item.name}</span>
+          <span class="cart-item-name">${escapeHTML(item.name)}</span>
           <span class="cart-item-price">${formatPrice(item.price)}</span>
           <div class="cart-item-qty">
             <button class="qty-btn" data-action="dec" type="button">&minus;</button>
@@ -524,6 +550,29 @@
     // API pública mínima para que marketplace.html pueda añadir productos:
     // window.NoesisCart.add({ id, name, price, image, qty })
     window.NoesisCart = { add: addToCart, get: getCart, render: renderCart };
+  }
+
+  /* =====================================================
+     ÍCONO DE USUARIO — perfil si hay sesión, login si no
+     (la sesión es el token que guarda api.js)
+  ===================================================== */
+  function initUserNavIcon() {
+    const userNavBtn = document.getElementById("userNavBtn");
+    if (!userNavBtn) return;
+    const loggedIn = !!(window.NoesisAPI && window.NoesisAPI.getToken());
+    userNavBtn.href = loggedIn ? "perfil.html" : "login.html";
+    userNavBtn.title = loggedIn ? "Mi perfil" : "Iniciar sesión / Registrarse";
+
+    // Confirma con el servidor que el token sigue vigente; si venció, api.js
+    // cierra la sesión y el ícono vuelve a apuntar al login.
+    if (loggedIn) {
+      window.NoesisAPI.me().catch(() => {
+        if (!window.NoesisAPI.getToken()) {
+          userNavBtn.href = "login.html";
+          userNavBtn.title = "Iniciar sesión / Registrarse";
+        }
+      });
+    }
   }
 
   /* =====================================================

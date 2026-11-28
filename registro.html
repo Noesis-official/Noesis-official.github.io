@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <title>Noesis — Registrarse</title>
 <link rel="icon" type="image/png" href="IMG/favicon.png"/>
+<link rel="icon" type="image/png" href="IMG/favicon.png"/>
 <link rel="stylesheet" href="registro.css" />
 <link href="https://fonts.googleapis.com" rel="preconnect"/>
 <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
@@ -16,7 +17,7 @@
   <!-- Video de fondo -->
 <div class="video-background">
     <video autoplay muted loop playsinline>
-        <source src="VID/Video-de-fondo-registro.webm" type="video/mp4">
+        <source src="VID/Video de fondo registro.mp4" type="video/mp4">
         Tu navegador no soporta videos HTML5.
     </video>
 </div>
@@ -133,14 +134,6 @@
           </div>
         </div>
 
-        <div class="auth-field">
-          <label for="registerPhone" data-i18n="field_phone">Número de contacto (WhatsApp)</label>
-          <div class="auth-input-wrap">
-            <i class="fa-brands fa-whatsapp"></i>
-            <input type="tel" id="registerPhone" name="registerPhone" placeholder="507 6000-0000">
-          </div>
-        </div>
-
         <!-- Campos exclusivos para tutores: solo se muestran si eligen "Soy tutor" -->
         <div class="tutor-fields" id="tutorFields">
           <div class="auth-field-row">
@@ -174,18 +167,13 @@
               <input type="text" id="registerBio" name="registerBio" placeholder="Ej. Estudiante de ingeniería, 2 años dando clases de física...">
             </div>
           </div>
-          <div class="auth-field">
-            <label for="registerPhoto" data-i18n="field_tutor_photo">Foto de perfil</label>
-            <input type="file" id="registerPhoto" name="registerPhoto" accept="image/*" class="auth-file-input">
-            <img id="registerPhotoPreview" class="auth-photo-preview" alt="" style="display:none">
-          </div>
         </div>
 
         <div class="auth-field">
           <label for="registerPassword" data-i18n="field_password">Contraseña</label>
           <div class="auth-input-wrap">
             <i class="fa-solid fa-lock"></i>
-            <input type="password" id="registerPassword" name="registerPassword" placeholder="••••••••" required minlength="4">
+            <input type="password" id="registerPassword" name="registerPassword" placeholder="••••••••" required minlength="6">
             <button type="button" class="auth-toggle-pass" data-target="registerPassword" aria-label="Mostrar contraseña">
               <i class="fa-solid fa-eye"></i>
             </button>
@@ -196,7 +184,7 @@
           <label for="registerPassword2" data-i18n="field_password_confirm">Confirmar contraseña</label>
           <div class="auth-input-wrap">
             <i class="fa-solid fa-lock"></i>
-            <input type="password" id="registerPassword2" name="registerPassword2" placeholder="••••••••" required minlength="4">
+            <input type="password" id="registerPassword2" name="registerPassword2" placeholder="••••••••" required minlength="6">
             <button type="button" class="auth-toggle-pass" data-target="registerPassword2" aria-label="Mostrar contraseña">
               <i class="fa-solid fa-eye"></i>
             </button>
@@ -213,7 +201,7 @@
           <a href="login.html" data-i18n="go_login">Inicia sesión aquí</a>
         </p>
 
-        <p class="auth-hint" data-i18n="register_hint">Simulado con localStorage — no se envía a ningún servidor.</p>
+        <p class="auth-hint" data-i18n="register_hint">Tu cuenta se guarda en el servidor de Noesis.</p>
       </form>
     </div>
   </div>
@@ -222,6 +210,7 @@
 
 <div class="toast" id="authToast"></div>
 
+<script src="api.js"></script>
 <script src="registro.js"></script>
 </body>
 </html>

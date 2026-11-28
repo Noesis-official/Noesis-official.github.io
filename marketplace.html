@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Noesis - Market Place</title>
   <link rel="stylesheet" href="marketplace.css" />
-  <link rel="icon" type="image/png" href="IMG/favicon.png"/>
   <link href="https://fonts.googleapis.com" rel="preconnect"/>
   <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;0,700;1,400&family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet"/>
@@ -29,7 +28,7 @@
          <a href="marketplace.html" class="nav-link active" data-i18n="nav_market">MARKETPLACE</a>
         <a href="comunidad.html" class="nav-link" data-i18n="nav_community">COMUNIDAD</a>
         <a class="nav-link" data-i18n="nav_Material" href="Study.html">MATERIAL DE ESTUDIO</a>
-        <a href="Books.html" class="nav-link" data-i18n="nav_Books">LIBROS</a>
+        <a href="books.html" class="nav-link" data-i18n="nav_books">LIBROS</a>
         </div>
 
         <div class="nav-icons">
@@ -331,7 +330,7 @@
                 <span data-i18n="publish_submit_btn">Publicar producto</span>
             </button>
 
-            <p class="publish-hint" data-i18n="publish_hint">Simulado con localStorage — tu publicación solo se guarda en este navegador.</p>
+            <p class="publish-hint" data-i18n="publish_hint">Tu publicación se guarda en Noesis y la verán todos los estudiantes.</p>
         </form>
 
     </div>
@@ -368,13 +367,13 @@
 <h4 data-i18n="footer_follow">Síguenos</h4>
 <div class="social-icons">
 <a href="https://instagram.com">
-<img alt="Instagram" src="IMG/instagram.webp"/>
+<img alt="Instagram" src="img/instagram.webp"/>
 </a>
 <a href="https://facebook.com">
-<img alt="Facebook" src="IMG/Facebook.png"/>
+<img alt="Facebook" src="img/Facebook.png"/>
 </a>
 <a href="https://wa.me/50760000000">
-<img alt="WhatsApp" src="IMG/WhatsApp.png"/>
+<img alt="WhatsApp" src="img/WhatsApp.png"/>
 </a>
 </div>
 </div>
@@ -387,6 +386,7 @@
 <!-- Toast global (fuera de los modales) para confirmar acciones del carrito -->
 <div class="toast-global" id="globalToast"></div>
 
+<script src="api.js"></script>
 <script src="marketplace.js"></script>
 <script src="mascot-widget.js"></script>
 </body>

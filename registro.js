@@ -1,40 +1,8 @@
 // ============================================================
 //  NOESIS — registro.js
-//  Simula el registro de una cuenta nueva usando localStorage.
-//  No hay backend real: todo vive en el navegador.
-//
-//  Estructura guardada en localStorage:
-//  - "noesis_users"   -> arreglo de usuarios registrados
-//                        [{ id, name, email, password, university, location, createdAt }]
-//  - "noesis_session" -> { email } del usuario con sesión activa
+//  Registro de cuenta nueva contra el backend (Noesis API, ver api.js).
+//  El servidor guarda al usuario (contraseña encriptada) y devuelve un token.
 // ============================================================
-
-const USERS_KEY = "noesis_users";
-const SESSION_KEY = "noesis_session";
-
-// -----------------------------------------------
-// HELPERS DE ALMACENAMIENTO (localStorage)
-// -----------------------------------------------
-function getUsers() {
-  try {
-    return JSON.parse(localStorage.getItem(USERS_KEY)) || [];
-  } catch {
-    return [];
-  }
-}
-
-function saveUsers(users) {
-  localStorage.setItem(USERS_KEY, JSON.stringify(users));
-}
-
-function findUserByEmail(email) {
-  const normalized = email.trim().toLowerCase();
-  return getUsers().find(u => u.email.toLowerCase() === normalized);
-}
-
-function setSession(email) {
-  localStorage.setItem(SESSION_KEY, JSON.stringify({ email }));
-}
 
 // -----------------------------------------------
 // TRADUCCIONES
@@ -48,7 +16,6 @@ const translations = {
     field_email: "Correo electrónico",
     field_university: "Universidad",
     field_location: "Ubicación",
-    field_phone: "Número de contacto (WhatsApp)",
     field_password: "Contraseña",
     field_password_confirm: "Confirmar contraseña",
     field_role: "¿Cómo quieres usar Noesis?",
@@ -59,8 +26,6 @@ const translations = {
     field_tutor_subject: "Materia principal",
     field_tutor_price: "Precio por hora (B/.)",
     field_tutor_bio: "Cuéntanos de ti como tutor",
-    field_tutor_phone: "Número de contacto (WhatsApp)",
-    field_tutor_photo: "Foto de perfil",
     cat_physics: "Física", cat_chemistry: "Química", cat_economics: "Economía",
     cat_biology: "Biología", cat_math: "Matemáticas", cat_english: "Inglés", cat_systems: "Sistemas",
     uni_placeholder: "Selecciona tu universidad",
@@ -68,11 +33,12 @@ const translations = {
     register_btn: "Crear cuenta",
     have_account: "¿Ya tienes cuenta?",
     go_login: "Inicia sesión aquí",
-    register_hint: "Simulado con localStorage — no se envía a ningún servidor.",
+    register_hint: "Tu cuenta se guarda en el servidor de Noesis.",
     err_required: "Por favor completa todos los campos.",
     err_email_taken: "Ya existe una cuenta con ese correo.",
     err_password_mismatch: "Las contraseñas no coinciden.",
-    err_password_short: "La contraseña debe tener al menos 4 caracteres.",
+    err_password_short: "La contraseña debe tener al menos 6 caracteres.",
+    err_network: "No se pudo conectar con el servidor. ¿Está encendido el backend?",
     toast_account_created: "¡Cuenta creada con éxito!",
     active_session_text: "Ya tienes una sesión activa —",
     active_session_link: "ir a tu perfil"
@@ -85,7 +51,6 @@ const translations = {
     field_email: "Email",
     field_university: "University",
     field_location: "Location",
-    field_phone: "Contact number (WhatsApp)",
     field_password: "Password",
     field_password_confirm: "Confirm password",
     field_role: "How do you want to use Noesis?",
@@ -96,8 +61,6 @@ const translations = {
     field_tutor_subject: "Main subject",
     field_tutor_price: "Price per hour (B/.)",
     field_tutor_bio: "Tell us about yourself as a tutor",
-    field_tutor_phone: "Contact number (WhatsApp)",
-    field_tutor_photo: "Profile photo",
     cat_physics: "Physics", cat_chemistry: "Chemistry", cat_economics: "Economics",
     cat_biology: "Biology", cat_math: "Mathematics", cat_english: "English", cat_systems: "Systems",
     uni_placeholder: "Select your university",
@@ -105,11 +68,12 @@ const translations = {
     register_btn: "Create account",
     have_account: "Already have an account?",
     go_login: "Log in here",
-    register_hint: "Simulated with localStorage — nothing is sent to a server.",
+    register_hint: "Your account is stored on the Noesis server.",
     err_required: "Please fill in all fields.",
     err_email_taken: "An account with that email already exists.",
     err_password_mismatch: "Passwords don't match.",
-    err_password_short: "Password must be at least 4 characters.",
+    err_password_short: "Password must be at least 6 characters.",
+    err_network: "Could not reach the server. Is the backend running?",
     toast_account_created: "Account created successfully!",
     active_session_text: "You already have an active session —",
     active_session_link: "go to your profile"
@@ -234,28 +198,6 @@ if (roleSelector) {
 }
 
 // -----------------------------------------------
-// VISTA PREVIA DE LA FOTO DE TUTOR
-// -----------------------------------------------
-const registerPhotoInput = document.getElementById('registerPhoto');
-const registerPhotoPreview = document.getElementById('registerPhotoPreview');
-
-if (registerPhotoInput && registerPhotoPreview) {
-  registerPhotoInput.addEventListener('change', () => {
-    const file = registerPhotoInput.files[0];
-    if (!file) {
-      registerPhotoPreview.style.display = 'none';
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      registerPhotoPreview.src = reader.result;
-      registerPhotoPreview.style.display = 'block';
-    };
-    reader.readAsDataURL(file);
-  });
-}
-
-// -----------------------------------------------
 // UTILIDAD: mostrar error + sacudir formulario
 // -----------------------------------------------
 function showFormError(form, errorBox, message) {
@@ -278,7 +220,7 @@ const registerForm = document.getElementById('registerForm');
 const registerError = document.getElementById('registerError');
 
 if (registerForm) {
-  registerForm.addEventListener('submit', (e) => {
+  registerForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     clearFormError(registerError);
 
@@ -286,7 +228,6 @@ if (registerForm) {
     const email = registerForm.registerEmail.value.trim();
     const university = registerForm.registerUniversity.value;
     const location = registerForm.registerLocation.value.trim();
-    const phone = registerForm.registerPhone.value.trim();
     const password = registerForm.registerPassword.value;
     const password2 = registerForm.registerPassword2.value;
 
@@ -311,7 +252,7 @@ if (registerForm) {
       }
     }
 
-    if (password.length < 4) {
+    if (password.length < 6) {
       showFormError(registerForm, registerError, t('err_password_short'));
       return;
     }
@@ -321,57 +262,31 @@ if (registerForm) {
       return;
     }
 
-    if (findUserByEmail(email)) {
-      showFormError(registerForm, registerError, t('err_email_taken'));
-      return;
+    // El backend usa "estudiante" / "tutor" como roles
+    const payload = {
+      name, email, password, university, location,
+      role: role === 'tutor' ? 'tutor' : 'estudiante'
+    };
+    if (role === 'tutor') {
+      payload.subject = tutorSubject;
+      payload.price = tutorPrice;
+      payload.bio = tutorBio;
     }
 
-    function finishRegistration(tutorPhoto) {
-      const users = getUsers();
-      const newUser = {
-        id: Date.now().toString(36),
-        name,
-        email,
-        password, // ⚠️ Solo simulado — nunca guardar contraseñas en texto plano en un sistema real
-        university,
-        location,
-        phone, // número de contacto (WhatsApp) — disponible para cualquier rol
-        role, // "student" o "tutor"
-        createdAt: new Date().toISOString()
-      };
+    const submitBtn = registerForm.querySelector('button[type="submit"]');
+    submitBtn.disabled = true;
 
-      // Si es tutor, guardamos también su información de tutoría —
-      // comunidad.js la lee para mostrarlo como tutor real en el listado.
-      // tutorPhone se mantiene en espejo con "phone" para no romper el
-      // código existente que ya usa u.tutorPhone al mostrar tutores.
-      if (role === 'tutor') {
-        newUser.tutorSubject = tutorSubject;
-        newUser.tutorPrice = tutorPrice;
-        newUser.tutorBio = tutorBio;
-        newUser.tutorPhone = phone;
-        if (tutorPhoto) newUser.tutorPhoto = tutorPhoto;
-      }
-
-      users.push(newUser);
-      saveUsers(users);
-      setSession(newUser.email);
-
+    try {
+      const { token, user } = await NoesisAPI.register(payload);
+      NoesisAPI.saveSession(token, user);
       showToast(t('toast_account_created'));
       setTimeout(() => { window.location.href = 'perfil.html'; }, 600);
-    }
-
-    // La foto es opcional y se lee de forma asíncrona (FileReader);
-    // si no se eligió ninguna, terminamos el registro de inmediato.
-    const photoInput = document.getElementById('registerPhoto');
-    const photoFile = (role === 'tutor' && photoInput && photoInput.files[0]) ? photoInput.files[0] : null;
-
-    if (photoFile) {
-      const reader = new FileReader();
-      reader.onload = () => finishRegistration(reader.result);
-      reader.onerror = () => finishRegistration(null);
-      reader.readAsDataURL(photoFile);
-    } else {
-      finishRegistration(null);
+    } catch (err) {
+      const msg = err.status === 0 ? t('err_network')
+                : err.status === 409 ? t('err_email_taken')
+                : (err.message || t('err_required'));
+      showFormError(registerForm, registerError, msg);
+      submitBtn.disabled = false;
     }
   });
 }
@@ -379,17 +294,16 @@ if (registerForm) {
 // -----------------------------------------------
 // Si ya hay una sesión activa, ofrecemos ir directo al perfil
 // -----------------------------------------------
-(function showActiveSessionBanner() {
+(async function showActiveSessionBanner() {
+  if (!NoesisAPI.getToken()) return;
   try {
-    const session = JSON.parse(localStorage.getItem(SESSION_KEY));
-    if (session && session.email && findUserByEmail(session.email)) {
-      const banner = document.createElement('div');
-      banner.className = 'auth-session-banner';
-      banner.innerHTML = `<i class="fa-solid fa-circle-check"></i> ${t('active_session_text')} <a href="perfil.html">${t('active_session_link')}</a>`;
-      const panel = document.querySelector('.auth-panel');
-      if (panel) panel.insertBefore(banner, panel.firstChild);
-    }
-  } catch { /* noop */ }
+    await NoesisAPI.me();
+    const banner = document.createElement('div');
+    banner.className = 'auth-session-banner';
+    banner.innerHTML = `<i class="fa-solid fa-circle-check"></i> ${t('active_session_text')} <a href="perfil.html">${t('active_session_link')}</a>`;
+    const panel = document.querySelector('.auth-panel');
+    if (panel) panel.insertBefore(banner, panel.firstChild);
+  } catch { /* sin sesión válida: no mostramos nada */ }
 })();
 
 // -----------------------------------------------

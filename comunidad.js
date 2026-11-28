@@ -1,5 +1,7 @@
 // ============================================================
 //  NOESIS – Comunidad (Tutores)
+//  Tutores, reservas, favoritos y solicitudes vienen del backend
+//  (Noesis API, ver api.js). El catálogo de ejemplo sigue local.
 // ============================================================
 
 // -----------------------------------------------
@@ -63,7 +65,7 @@ const translations = {
     request_budget_label: "Presupuesto (por hora)",
     request_time_label: "Horario preferido",
     request_submit_btn: "Publicar solicitud",
-    request_hint: "Simulado con localStorage — tu solicitud solo se guarda en este navegador.",
+    request_hint: "Tu solicitud se publica en Noesis y los tutores podrán verla.",
     request_err_required: "Por favor completa todos los campos.",
     request_success: "¡Solicitud publicada! Los tutores disponibles podrán contactarte. 🎉",
     login_required_booking: "Inicia sesión para reservar una clase.",
@@ -72,11 +74,16 @@ const translations = {
     no_student_requests: "Todavía no hay solicitudes publicadas por estudiantes.",
     contact_student_btn: "Contactar estudiante",
     requested_by: "Publicado por",
-    review_placeholder: "Escribe un comentario sobre este tutor...",
-    review_submit_btn: "Publicar comentario",
-    review_login_required: "Inicia sesión para dejar un comentario.",
-    review_success: "¡Comentario publicado!",
-    review_empty: "Escribe un comentario antes de publicar."
+    booking_status_pendiente: "Pendiente",
+    booking_status_confirmada: "Confirmada",
+    booking_status_cancelada: "Cancelada",
+    booking_from: "Reserva de",
+    booking_confirm: "Confirmar",
+    booking_decline: "Rechazar",
+    toast_booking_updated: "Reserva actualizada.",
+    only_students_book: "Solo los estudiantes pueden reservar clases con tutores registrados.",
+    only_students_request: "Solo los estudiantes pueden publicar solicitudes.",
+    err_network: "No se pudo conectar con el servidor. ¿Está encendido el backend?"
   },
   en: {
     nav_menu: "MENU", nav_market: "MARKETPLACE", nav_Material: "STUDY MATERIAL",
@@ -135,7 +142,7 @@ const translations = {
     request_budget_label: "Budget (per hour)",
     request_time_label: "Preferred time",
     request_submit_btn: "Post Request",
-    request_hint: "Simulated with localStorage — your request is only saved on this browser.",
+    request_hint: "Your request is posted on Noesis and tutors will be able to see it.",
     request_err_required: "Please fill in all fields.",
     request_success: "Request posted! Available tutors will reach out to you. 🎉",
     login_required_booking: "Log in to book a class.",
@@ -144,11 +151,16 @@ const translations = {
     no_student_requests: "No student requests posted yet.",
     contact_student_btn: "Contact student",
     requested_by: "Posted by",
-    review_placeholder: "Write a comment about this tutor...",
-    review_submit_btn: "Post comment",
-    review_login_required: "Log in to leave a comment.",
-    review_success: "Comment posted!",
-    review_empty: "Write a comment before posting."
+    booking_status_pendiente: "Pending",
+    booking_status_confirmada: "Confirmed",
+    booking_status_cancelada: "Declined",
+    booking_from: "Booking from",
+    booking_confirm: "Confirm",
+    booking_decline: "Decline",
+    toast_booking_updated: "Booking updated.",
+    only_students_book: "Only students can book classes with registered tutors.",
+    only_students_request: "Only students can post requests.",
+    err_network: "Could not reach the server. Is the backend running?"
   }
 };
 
@@ -201,7 +213,6 @@ const tutors = [
   },
   {
     id: "t3", name: "Fanny Sánchez",
-    photo: "Miss Fanny.png",
     category: "engineering",
     subject: { es: "Ingeniería Industrial", en: "Industrial Engineering" },
     rating: 4.9, reviews: 189, price: 15,
@@ -365,38 +376,52 @@ const REAL_CATEGORY_LABELS = {
 };
 
 // -----------------------------------------------
-// TUTORES REGISTRADOS DE VERDAD (role: "tutor" en registro.html)
-// Se combinan con el catálogo de ejemplo para que quien se registre
-// como tutor aparezca realmente en este listado, no solo en su perfil.
+// TUTORES REGISTRADOS DE VERDAD (rol "tutor" en el backend)
+// Vienen de GET /api/tutors y se combinan con el catálogo de
+// ejemplo, así quien se registra como tutor aparece en el listado
+// para TODOS los usuarios, no solo en su navegador.
 // -----------------------------------------------
-function getRegisteredTutors() {
-  let users = [];
-  try {
-    users = JSON.parse(localStorage.getItem('noesis_users')) || [];
-  } catch {
-    users = [];
-  }
 
-  return users
-    .filter(u => u.role === 'tutor' && u.tutorSubject)
+// Los textos escritos por usuarios nunca se insertan crudos en innerHTML
+function escapeHTML(str) {
+  return String(str ?? '').replace(/[&<>"']/g, c => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+}
+
+let apiTutors = [];
+
+async function loadApiTutors() {
+  try {
+    apiTutors = await NoesisAPI.getTutors();
+  } catch {
+    apiTutors = []; // sin conexión: queda solo el catálogo de ejemplo
+  }
+  renderTutors();
+}
+
+function getRegisteredTutors() {
+  return apiTutors
+    .filter(u => u.subject)
     .map(u => {
-      const subjectLabel = REAL_CATEGORY_LABELS[u.tutorSubject] || { es: u.tutorSubject, en: u.tutorSubject };
+      const subjectLabel = REAL_CATEGORY_LABELS[u.subject] || { es: u.subject, en: u.subject };
       return {
-        id: 'user_' + u.email,
+        id: 'u_' + u.id,
+        apiId: u.id,
         name: u.name,
-        category: u.tutorSubject,
+        photo: u.photo || undefined,
+        whatsapp: u.whatsapp || '',
+        category: u.subject,
         subject: subjectLabel,
         rating: 5.0,
         reviews: 0,
-        price: Number(u.tutorPrice) || 0,
+        price: Number(u.price) || 0,
         mode: 'online',
         availability: ['morning', 'afternoon', 'evening'],
-        bio: { es: u.tutorBio || '', en: u.tutorBio || '' },
+        bio: { es: u.bio || '', en: u.bio || '' },
         tags: { es: ['Nuevo en Noesis'], en: ['New on Noesis'] },
         subjects: { es: [subjectLabel.es], en: [subjectLabel.en] },
         reviewsList: [],
-        photo: u.tutorPhoto || null,
-        phone: u.tutorPhone || null,
         isNewTutor: true
       };
     });
@@ -441,6 +466,23 @@ function toggleFavTutor(id) {
     favTutorIds = [id, ...favTutorIds];
   }
   saveFavTutors(favTutorIds);
+
+  // Tutores reales ("u_<id>"): también se guardan en el servidor si hay sesión
+  if (id.startsWith('u_') && NoesisAPI.getToken()) {
+    const apiId = id.slice(2);
+    (isFavTutor(id) ? NoesisAPI.addFavorite(apiId) : NoesisAPI.removeFavorite(apiId)).catch(() => {});
+  }
+}
+
+// Al iniciar sesión, los favoritos de tutores reales los manda el servidor
+async function syncFavorites() {
+  if (!NoesisAPI.getToken()) return;
+  try {
+    const ids = await NoesisAPI.getFavorites();
+    favTutorIds = [...ids.map(id => 'u_' + id), ...favTutorIds.filter(id => !id.startsWith('u_'))];
+    saveFavTutors(favTutorIds);
+    renderTutors();
+  } catch { /* sin conexión: se quedan los locales */ }
 }
 
 // -----------------------------------------------
@@ -461,7 +503,82 @@ function saveBookings(list) {
   localStorage.setItem(BOOKINGS_KEY, JSON.stringify(list));
 }
 
-let bookings = loadBookings();
+let bookings = loadBookings();   // reservas con tutores del catálogo de ejemplo (locales)
+let apiBookings = [];            // reservas con tutores reales (vienen del servidor)
+
+// -----------------------------------------------
+// SOLICITUDES PUBLICADAS ("Publicar solicitud")
+// -----------------------------------------------
+let apiRequests = [];
+
+// Solo los tutores ven las solicitudes, así que solo ellos las piden al servidor
+async function loadApiRequests() {
+  const user = getCurrentUser();
+  if (!user || user.role !== 'tutor') {
+    apiRequests = [];
+  } else {
+    try {
+      apiRequests = await NoesisAPI.getRequests();
+    } catch {
+      apiRequests = [];
+    }
+  }
+  renderStudentRequests();
+}
+
+// Muestra las solicitudes publicadas por estudiantes, pero solo si
+// el usuario con sesión activa es un tutor — así cada tutor puede
+// ver qué estudiantes necesitan ayuda y contactarlos directamente.
+function renderStudentRequests() {
+  const section = document.getElementById('studentRequestsSection');
+  const list = document.getElementById('studentRequestsList');
+  const empty = document.getElementById('studentRequestsEmpty');
+  if (!section || !list || !empty) return;
+
+  const user = getCurrentUser();
+  const isTutor = !!(user && user.role === 'tutor');
+
+  section.classList.toggle('show', isTutor);
+  if (!isTutor) return;
+
+  const requests = apiRequests; // el servidor las manda de la más nueva a la más vieja
+
+  list.innerHTML = '';
+  empty.classList.toggle('show', requests.length === 0);
+
+  const timeLabels = {
+    morning: translations[currentLang].filter_time_morning,
+    afternoon: translations[currentLang].filter_time_afternoon,
+    evening: translations[currentLang].filter_time_evening
+  };
+
+  requests.forEach(req => {
+    const card = document.createElement('div');
+    card.className = 'request-card';
+    card.innerHTML = `
+      <div class="request-card-top">
+        <span class="request-card-subject">${escapeHTML(req.subject)}</span>
+        <span class="request-card-budget">B/. ${Number(req.budget).toFixed(0)}/h</span>
+      </div>
+      <p class="request-card-desc">${escapeHTML(req.description)}</p>
+      <div class="request-card-meta">
+        <span><i class="fa-regular fa-clock"></i> ${escapeHTML(timeLabels[req.time] || req.time)}</span>
+        <span><i class="fa-solid fa-user"></i> ${translations[currentLang].requested_by}: ${escapeHTML(req.student_name) || '—'}</span>
+      </div>
+      <button class="request-card-contact-btn" type="button">
+        <i class="fa-brands fa-whatsapp"></i> ${translations[currentLang].contact_student_btn}
+      </button>
+    `;
+    const contactBtn = card.querySelector('.request-card-contact-btn');
+    contactBtn.addEventListener('click', () => {
+      const msg = currentLang === 'es'
+        ? `Hola ${req.student_name || ''}, vi tu solicitud de "${req.subject}" en Noesis y puedo ayudarte.`
+        : `Hi ${req.student_name || ''}, I saw your "${req.subject}" request on Noesis and I can help.`;
+      window.open(`https://wa.me/50760000000?text=${encodeURIComponent(msg)}`, '_blank');
+    });
+    list.appendChild(card);
+  });
+}
 
 // -----------------------------------------------
 // ESTADO
@@ -541,7 +658,7 @@ function avatarHTML(t, baseClass) {
   if (t.photo) {
     return `
       <div class="${baseClass} has-photo">
-        <img src="${t.photo}" alt="${t.name}" loading="lazy"
+        <img src="${escapeHTML(t.photo)}" alt="${escapeHTML(t.name)}" loading="lazy"
              onerror="this.parentElement.classList.remove('has-photo'); this.remove();">
         <i class="fa-solid fa-user"></i>
       </div>`;
@@ -567,12 +684,12 @@ function renderTutors() {
         </button>
       </div>
       ${avatarHTML(t, 'tutor-card-avatar')}
-      <span class="tutor-card-name">${t.name}</span>
+      <span class="tutor-card-name">${escapeHTML(t.name)}</span>
       <span class="tutor-card-subject">${t.subject[currentLang]}</span>
       <div class="tutor-card-rating">
         <i class="fa-solid fa-star"></i> ${t.rating}
       </div>
-      <span class="tutor-card-reviews">(${getTotalReviews(t)} ${currentLang === 'es' ? 'Reseñas' : 'Reviews'})</span>
+      <span class="tutor-card-reviews">(${t.reviews} ${currentLang === 'es' ? 'Reseñas' : 'Reviews'})</span>
       <button class="tutor-card-btn" type="button">${translations[currentLang].details_btn}</button>
       <button class="tutor-card-quick-contact" type="button">
         <i class="fa-brands fa-whatsapp"></i> ${translations[currentLang].contact_btn}
@@ -610,19 +727,13 @@ function renderTutors() {
   tutorGrid.style.display = filtered.length === 0 ? 'none' : '';
 }
 
-// Abre WhatsApp con un mensaje prellenado para contactar al tutor.
-// Usa el número propio del tutor si lo configuró en su perfil;
-// si no, cae al número genérico de Noesis.
-function sanitizePhone(phone) {
-  const digits = String(phone || '').replace(/[^\d]/g, '');
-  return digits || '50760000000';
-}
-
+// Abre WhatsApp con un mensaje prellenado para contactar al tutor
 function contactTutorWhatsApp(t) {
   const msg = currentLang === 'es'
     ? `Hola ${t.name}, me interesa tomar clases contigo en Noesis.`
     : `Hi ${t.name}, I'm interested in taking classes with you on Noesis.`;
-  window.open(`https://wa.me/${sanitizePhone(t.phone)}?text=${encodeURIComponent(msg)}`, '_blank');
+  const phone = (t.whatsapp || '').replace(/\D/g, '') || '50760000000';
+  window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank');
 }
 
 // -----------------------------------------------
@@ -641,7 +752,7 @@ function openTutorModal(t) {
       // Misma lógica que en las tarjetas: foto si existe, si no el paisaje
       avatar.classList.toggle('has-photo', !!t.photo);
       avatar.innerHTML = t.photo
-        ? `<img src="${t.photo}" alt="${t.name}"
+        ? `<img src="${escapeHTML(t.photo)}" alt="${escapeHTML(t.name)}"
                 onerror="this.parentElement.classList.remove('has-photo'); this.remove();">`
         : '';
     }
@@ -656,7 +767,7 @@ function openTutorModal(t) {
     if (ratingEl) ratingEl.textContent = t.rating;
 
     const revCountEl = el('tutorDetailReviewsCount');
-    if (revCountEl) revCountEl.textContent = `(${getTotalReviews(t)} ${currentLang === 'es' ? 'Reseñas' : 'Reviews'})`;
+    if (revCountEl) revCountEl.textContent = `(${t.reviews} ${currentLang === 'es' ? 'Reseñas' : 'Reviews'})`;
 
     const bioEl = el('tutorDetailBio');
     if (bioEl) bioEl.textContent = t.bio[currentLang] || '';
@@ -665,7 +776,7 @@ function openTutorModal(t) {
     if (priceEl) priceEl.textContent = formatPrice(t.price);
 
     const revLinkEl = el('tutorReviewsLink');
-    if (revLinkEl) revLinkEl.textContent = `${translations[currentLang].view_all} (${getTotalReviews(t)})`;
+    if (revLinkEl) revLinkEl.textContent = `${translations[currentLang].view_all} (${t.reviews})`;
 
     // Favorito (sincronizado con la tarjeta y persistido)
     const favBtn = el('tutorFavBtn');
@@ -718,7 +829,6 @@ function openTutorModal(t) {
     const reviewsList = el('tutorReviewsList');
     if (reviewsList) {
       reviewsList.innerHTML = '';
-      // Reseñas de ejemplo (vienen con el catálogo)
       (t.reviewsList || []).forEach(r => {
         const card = document.createElement('div');
         card.className = 'tutor-review-card';
@@ -737,46 +847,9 @@ function openTutorModal(t) {
         `;
         reviewsList.appendChild(card);
       });
-
-      // Reseñas publicadas por estudiantes reales (guardadas en localStorage)
-      getUserReviewsFor(t.id).forEach(r => {
-        const card = document.createElement('div');
-        card.className = 'tutor-review-card';
-        const starsHTML = Array.from({ length: 5 }, (_, i) =>
-          `<i class="fa-solid fa-star" style="opacity:${i < r.rating ? 1 : .3}"></i>`
-        ).join('');
-        card.innerHTML = `
-          <div class="tutor-review-header">
-            <div class="review-avatar">${(r.name || '?').charAt(0)}</div>
-            <div>
-              <div class="review-name">${r.name || '—'}</div>
-              <div class="review-stars">${starsHTML}</div>
-            </div>
-          </div>
-          <p class="review-text">${r.text}</p>
-        `;
-        reviewsList.appendChild(card);
-      });
     }
   } catch (err) {
     console.error('Error populating tutor modal:', err);
-  }
-
-  // Resetear el formulario de reseñas para este tutor
-  const reviewForm = document.getElementById('tutorReviewForm');
-  const reviewTextarea = document.getElementById('tutorReviewText');
-  if (reviewForm) reviewForm.reset();
-  if (reviewTextarea) reviewTextarea.value = '';
-  reviewSelectedRating = 5;
-  const starBtns = document.querySelectorAll('#tutorReviewStars .star-input');
-  starBtns.forEach(btn => btn.classList.toggle('selected', parseInt(btn.dataset.value) <= 5));
-
-  // Un tutor no puede comentarse a sí mismo: si el usuario logueado
-  // es justo el tutor que se está viendo, ocultamos el formulario.
-  if (reviewForm) {
-    const viewer = getCurrentUser();
-    const isOwnProfile = !!(viewer && t.id === 'user_' + viewer.email);
-    reviewForm.style.display = isOwnProfile ? 'none' : '';
   }
 
   // Mostrar el modal DESPUÉS de poblar todo el contenido
@@ -803,8 +876,9 @@ document.getElementById('tutorFavBtn').addEventListener('click', () => {
 });
 
 // Botones del modal
-document.getElementById('tutorBookBtn').addEventListener('click', () => {
+document.getElementById('tutorBookBtn').addEventListener('click', async () => {
   if (!currentTutor) return;
+  const tutor = currentTutor;
 
   const user = getCurrentUser();
   if (!user) {
@@ -814,11 +888,30 @@ document.getElementById('tutorBookBtn').addEventListener('click', () => {
     return;
   }
 
+  // Tutor REAL (registrado en Noesis): la reserva se guarda en el servidor
+  if (tutor.apiId) {
+    if (user.role === 'tutor') {
+      showGlobalToast(translations[currentLang].only_students_book);
+      return;
+    }
+    try {
+      await NoesisAPI.createBooking({ tutor_id: tutor.apiId });
+    } catch (err) {
+      showGlobalToast(err.status === 0 ? translations[currentLang].err_network : (err.message || translations[currentLang].err_network));
+      return;
+    }
+    await refreshApiBookings();
+    showGlobalToast(translations[currentLang].toast_booked);
+    closeTutorModal();
+    return;
+  }
+
+  // Tutor del catálogo de ejemplo: se queda guardado en este navegador
   bookings.push({
     id: 'b_' + Date.now().toString(36),
-    tutorId: currentTutor.id,
-    tutorName: currentTutor.name,
-    subject: currentTutor.subject,
+    tutorId: tutor.id,
+    tutorName: tutor.name,
+    subject: tutor.subject,
     bookedAt: new Date().toISOString()
   });
   saveBookings(bookings);
@@ -1047,6 +1140,7 @@ window.addEventListener('resize', () => {
 // SESIÓN (user icon)
 // -----------------------------------------------
 function getCurrentUser() {
+  if (!NoesisAPI.getToken()) return null; // sin token no hay sesión
   try {
     const session = JSON.parse(localStorage.getItem('noesis_session'));
     if (!session || !session.email) return null;
@@ -1057,9 +1151,10 @@ function getCurrentUser() {
   }
 }
 
-(function syncUserNavIcon() {
+function syncUserNavIcon() {
   const userNavBtn = document.getElementById('userNavBtn');
   if (!userNavBtn) return;
+  if (!NoesisAPI.getToken()) { userNavBtn.href = 'login.html'; return; }
   try {
     const session = JSON.parse(localStorage.getItem('noesis_session'));
     const users = JSON.parse(localStorage.getItem('noesis_users')) || [];
@@ -1068,7 +1163,8 @@ function getCurrentUser() {
   } catch {
     userNavBtn.href = 'login.html';
   }
-})();
+}
+syncUserNavIcon();
 
 // -----------------------------------------------
 // CAMPANA DE NOTIFICACIONES (clases reservadas)
@@ -1082,23 +1178,69 @@ const commNotifEmpty = document.getElementById('commNotifEmpty');
 
 function updateNotifBadge() {
   if (!commNotifBadge) return;
-  const count = bookings.length;
+  const active = apiBookings.filter(b => b.status !== 'cancelada').length;
+  const count = bookings.length + active;
   commNotifBadge.textContent = count > 9 ? '9+' : String(count);
   commNotifBadge.classList.toggle('show', count > 0);
+}
+
+// Trae del servidor las reservas del usuario (como estudiante o como tutor)
+async function refreshApiBookings() {
+  if (!NoesisAPI.getToken()) {
+    apiBookings = [];
+  } else {
+    try {
+      apiBookings = await NoesisAPI.myBookings();
+    } catch {
+      apiBookings = [];
+    }
+  }
+  updateNotifBadge();
+  if (commNotifDropdown && commNotifDropdown.classList.contains('open')) renderNotifList();
 }
 
 function renderNotifList() {
   if (!commNotifList) return;
   commNotifList.innerHTML = '';
 
+  const tr = translations[currentLang];
+  const user = getCurrentUser();
+  const isTutor = !!(user && user.role === 'tutor');
+
+  // Reservas reales (servidor). El tutor puede confirmarlas o rechazarlas.
+  apiBookings.forEach(b => {
+    const other = isTutor ? b.student_name : b.tutor_name;
+    const title = isTutor ? `${tr.booking_from} ${other}` : other;
+    const status = tr['booking_status_' + b.status] || b.status;
+    const actions = (isTutor && b.status === 'pendiente') ? `
+      <button class="comm-notif-item-remove" type="button" data-action="confirmada" data-id="${b.id}" aria-label="${tr.booking_confirm}">
+        <i class="fa-solid fa-check"></i>
+      </button>
+      <button class="comm-notif-item-remove" type="button" data-action="cancelada" data-id="${b.id}" aria-label="${tr.booking_decline}">
+        <i class="fa-solid fa-xmark"></i>
+      </button>` : '';
+    const item = document.createElement('div');
+    item.className = 'comm-notif-item';
+    item.innerHTML = `
+      <div class="comm-notif-item-avatar">${escapeHTML((other || '?').charAt(0))}</div>
+      <div class="comm-notif-item-info">
+        <span class="comm-notif-item-name">${escapeHTML(title)}</span>
+        <span class="comm-notif-item-subject">${escapeHTML(status)}</span>
+      </div>
+      ${actions}
+    `;
+    commNotifList.appendChild(item);
+  });
+
+  // Reservas con tutores del catálogo de ejemplo (locales)
   bookings.forEach(b => {
     const item = document.createElement('div');
     item.className = 'comm-notif-item';
     item.innerHTML = `
-      <div class="comm-notif-item-avatar">${b.tutorName.charAt(0)}</div>
+      <div class="comm-notif-item-avatar">${escapeHTML(b.tutorName.charAt(0))}</div>
       <div class="comm-notif-item-info">
-        <span class="comm-notif-item-name">${b.tutorName}</span>
-        <span class="comm-notif-item-subject">${b.subject ? b.subject[currentLang] : ''}</span>
+        <span class="comm-notif-item-name">${escapeHTML(b.tutorName)}</span>
+        <span class="comm-notif-item-subject">${b.subject ? escapeHTML(b.subject[currentLang]) : ''}</span>
       </div>
       <button class="comm-notif-item-remove" type="button" data-id="${b.id}" aria-label="Eliminar">
         <i class="fa-solid fa-xmark"></i>
@@ -1107,8 +1249,9 @@ function renderNotifList() {
     commNotifList.appendChild(item);
   });
 
-  if (commNotifEmpty) commNotifEmpty.classList.toggle('show', bookings.length === 0);
-  commNotifList.style.display = bookings.length === 0 ? 'none' : '';
+  const total = apiBookings.length + bookings.length;
+  if (commNotifEmpty) commNotifEmpty.classList.toggle('show', total === 0);
+  commNotifList.style.display = total === 0 ? 'none' : '';
 }
 
 if (commNotifBtn && commNotifDropdown) {
@@ -1125,10 +1268,25 @@ if (commNotifBtn && commNotifDropdown) {
     }
   });
 
-  commNotifList.addEventListener('click', (e) => {
+  commNotifList.addEventListener('click', async (e) => {
     const btn = e.target.closest('.comm-notif-item-remove');
     if (!btn) return;
     const id = btn.dataset.id;
+
+    // Reserva real: el tutor la confirma o la rechaza en el servidor
+    if (btn.dataset.action) {
+      try {
+        await NoesisAPI.setBookingStatus(id, btn.dataset.action);
+        await refreshApiBookings();
+        renderNotifList();
+        showGlobalToast(translations[currentLang].toast_booking_updated);
+      } catch (err) {
+        showGlobalToast(err.status === 0 ? translations[currentLang].err_network : (err.message || translations[currentLang].err_network));
+      }
+      return;
+    }
+
+    // Reserva local (catálogo de ejemplo): se elimina de este navegador
     bookings = bookings.filter(b => b.id !== id);
     saveBookings(bookings);
     updateNotifBadge();
@@ -1140,91 +1298,13 @@ if (commNotifBtn && commNotifDropdown) {
 updateNotifBadge();
 
 // -----------------------------------------------
-// SOLICITUDES PUBLICADAS ("Publicar solicitud")
-// Solo disponible para estudiantes — los tutores no ven el botón.
+// MODAL "PUBLICAR SOLICITUD"
 // -----------------------------------------------
-const REQUESTS_KEY = 'noesis_tutor_requests';
-
-function loadRequests() {
-  try {
-    const stored = JSON.parse(localStorage.getItem(REQUESTS_KEY));
-    return Array.isArray(stored) ? stored : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveRequests(list) {
-  localStorage.setItem(REQUESTS_KEY, JSON.stringify(list));
-}
-
-// Muestra las solicitudes publicadas por estudiantes, pero solo si
-// el usuario con sesión activa es un tutor — así cada tutor puede
-// ver qué estudiantes necesitan ayuda y contactarlos directamente.
-function renderStudentRequests() {
-  const section = document.getElementById('studentRequestsSection');
-  const list = document.getElementById('studentRequestsList');
-  const empty = document.getElementById('studentRequestsEmpty');
-  if (!section || !list || !empty) return;
-
-  const user = getCurrentUser();
-  const isTutor = !!(user && user.role === 'tutor');
-
-  section.classList.toggle('show', isTutor);
-  if (!isTutor) return;
-
-  const requests = loadRequests().slice().reverse();
-
-  list.innerHTML = '';
-  empty.classList.toggle('show', requests.length === 0);
-
-  const timeLabels = {
-    morning: translations[currentLang].filter_time_morning,
-    afternoon: translations[currentLang].filter_time_afternoon,
-    evening: translations[currentLang].filter_time_evening
-  };
-
-  requests.forEach(req => {
-    const card = document.createElement('div');
-    card.className = 'request-card';
-    card.innerHTML = `
-      <div class="request-card-top">
-        <span class="request-card-subject">${req.subject}</span>
-        <span class="request-card-budget">B/. ${Number(req.budget).toFixed(0)}/h</span>
-      </div>
-      <p class="request-card-desc">${req.description}</p>
-      <div class="request-card-meta">
-        <span><i class="fa-regular fa-clock"></i> ${timeLabels[req.time] || req.time}</span>
-        <span><i class="fa-solid fa-user"></i> ${translations[currentLang].requested_by}: ${req.studentName || '—'}</span>
-      </div>
-      <button class="request-card-contact-btn" type="button">
-        <i class="fa-brands fa-whatsapp"></i> ${translations[currentLang].contact_student_btn}
-      </button>
-    `;
-    const contactBtn = card.querySelector('.request-card-contact-btn');
-    contactBtn.addEventListener('click', () => {
-      const msg = currentLang === 'es'
-        ? `Hola ${req.studentName || ''}, vi tu solicitud de "${req.subject}" en Noesis y puedo ayudarte.`
-        : `Hi ${req.studentName || ''}, I saw your "${req.subject}" request on Noesis and I can help.`;
-      window.open(`https://wa.me/${sanitizePhone(req.studentPhone)}?text=${encodeURIComponent(msg)}`, '_blank');
-    });
-    list.appendChild(card);
-  });
-}
-
 const postRequestBtn = document.getElementById('postRequestBtn');
 const requestModal = document.getElementById('requestModal');
 const closeRequestModal = document.getElementById('closeRequestModal');
 const requestForm = document.getElementById('requestForm');
 const requestError = document.getElementById('requestError');
-
-// Ocultar el botón y el banner CTA completo si es tutor
-(function hideRequestForTutors() {
-  const user = getCurrentUser();
-  if (user && user.role === 'tutor') {
-    if (postRequestBtn) postRequestBtn.style.display = 'none';
-  }
-})();
 
 function openRequestModal() {
   if (!requestModal) return;
@@ -1235,8 +1315,6 @@ function openRequestModal() {
     setTimeout(() => { window.location.href = 'login.html'; }, 900);
     return;
   }
-
-  if (user.role === 'tutor') return;
 
   requestForm.reset();
   requestError.classList.remove('visible');
@@ -1261,7 +1339,7 @@ window.addEventListener('keydown', (e) => {
 });
 
 if (requestForm) {
-  requestForm.addEventListener('submit', (e) => {
+  requestForm.addEventListener('submit', async (e) => {
     e.preventDefault();
 
     const subject = requestForm.reqSubject.value.trim();
@@ -1278,18 +1356,19 @@ if (requestForm) {
       return;
     }
 
-    const requests = loadRequests();
-    const requestUser = getCurrentUser();
-    requests.push({
-      id: 'r_' + Date.now().toString(36),
-      subject, description, budget, time,
-      studentName: requestUser ? requestUser.name : '',
-      studentEmail: requestUser ? requestUser.email : '',
-      studentPhone: requestUser ? (requestUser.phone || '') : '',
-      createdAt: new Date().toISOString()
-    });
-    saveRequests(requests);
-    renderStudentRequests();
+    try {
+      await NoesisAPI.createRequest({ subject, description, budget, time });
+    } catch (err) {
+      requestError.textContent = err.status === 0 ? translations[currentLang].err_network
+        : err.status === 403 ? translations[currentLang].only_students_request
+        : (err.message || translations[currentLang].request_err_required);
+      requestError.classList.add('visible');
+      requestForm.classList.remove('publish-shake');
+      void requestForm.offsetWidth;
+      requestForm.classList.add('publish-shake');
+      return;
+    }
+    loadApiRequests();
 
     closeRequestModalFn();
     showGlobalToast(translations[currentLang].request_success);
@@ -1297,141 +1376,20 @@ if (requestForm) {
 }
 
 // -----------------------------------------------
-// RESEÑAS DE ESTUDIANTES
-// Guardadas en localStorage bajo 'noesis_tutor_reviews'.
-// Estructura: [{ tutorId, name, rating, text, createdAt }]
-// -----------------------------------------------
-const REVIEWS_KEY = 'noesis_tutor_reviews';
-
-function loadUserReviews() {
-  try {
-    return JSON.parse(localStorage.getItem(REVIEWS_KEY)) || [];
-  } catch {
-    return [];
-  }
-}
-
-function saveUserReviews(list) {
-  localStorage.setItem(REVIEWS_KEY, JSON.stringify(list));
-}
-
-// Devuelve las reseñas guardadas por estudiantes para un tutor
-function getUserReviewsFor(tutorId) {
-  return loadUserReviews().filter(r => r.tutorId === tutorId);
-}
-
-// Total de reseñas a mostrar: las de ejemplo + las reales
-// publicadas por estudiantes desde el formulario de comentarios.
-function getTotalReviews(t) {
-  return (t.reviews || 0) + getUserReviewsFor(t.id).length;
-}
-
-// ---- Formulario de reseñas (dentro del modal del tutor) ----
-let reviewSelectedRating = 5;
-
-function initReviewForm() {
-  const form = document.getElementById('tutorReviewForm');
-  const starsContainer = document.getElementById('tutorReviewStars');
-  const textarea = document.getElementById('tutorReviewText');
-  if (!form || !starsContainer || !textarea) return;
-
-  // Hover / click en estrellas
-  const starBtns = starsContainer.querySelectorAll('.star-input');
-
-  function updateStarUI(value) {
-    starBtns.forEach(btn => {
-      const v = parseInt(btn.dataset.value);
-      btn.classList.toggle('selected', v <= value);
-    });
-  }
-
-  starBtns.forEach(btn => {
-    btn.addEventListener('mouseenter', () => {
-      const v = parseInt(btn.dataset.value);
-      starBtns.forEach(b => b.classList.toggle('hover', parseInt(b.dataset.value) <= v));
-    });
-    btn.addEventListener('mouseleave', () => {
-      starBtns.forEach(b => b.classList.remove('hover'));
-    });
-    btn.addEventListener('click', (e) => {
-      e.preventDefault();
-      reviewSelectedRating = parseInt(btn.dataset.value);
-      updateStarUI(reviewSelectedRating);
-    });
-  });
-
-  updateStarUI(reviewSelectedRating);
-
-  form.addEventListener('submit', (e) => {
-    e.preventDefault();
-
-    const user = getCurrentUser();
-    if (!user) {
-      showGlobalToast(translations[currentLang].review_login_required);
-      return;
-    }
-
-    if (!currentTutor) return;
-
-    // Seguro extra: un tutor no puede comentarse a sí mismo
-    if (currentTutor.id === 'user_' + user.email) return;
-
-    const text = textarea.value.trim();
-    if (!text) {
-      showGlobalToast(translations[currentLang].review_empty);
-      return;
-    }
-
-    const reviews = loadUserReviews();
-    reviews.push({
-      tutorId: currentTutor.id,
-      name: user.name,
-      rating: reviewSelectedRating,
-      text: text,
-      createdAt: new Date().toISOString()
-    });
-    saveUserReviews(reviews);
-
-    // Agregar la nueva reseña al DOM sin recargar el modal completo
-    const reviewsList = document.getElementById('tutorReviewsList');
-    if (reviewsList) {
-      const card = document.createElement('div');
-      card.className = 'tutor-review-card';
-      const starsHTML = Array.from({ length: 5 }, (_, i) =>
-        `<i class="fa-solid fa-star" style="opacity:${i < reviewSelectedRating ? 1 : .3}"></i>`
-      ).join('');
-      card.innerHTML = `
-        <div class="tutor-review-header">
-          <div class="review-avatar">${user.name.charAt(0)}</div>
-          <div>
-            <div class="review-name">${user.name}</div>
-            <div class="review-stars">${starsHTML}</div>
-          </div>
-        </div>
-        <p class="review-text">${text}</p>
-      `;
-      reviewsList.appendChild(card);
-    }
-
-    // Actualizar el contador de reseñas visible sin cerrar el modal
-    if (currentTutor) {
-      const total = getTotalReviews(currentTutor);
-      const revCountEl = document.getElementById('tutorDetailReviewsCount');
-      if (revCountEl) revCountEl.textContent = `(${total} ${currentLang === 'es' ? 'Reseñas' : 'Reviews'})`;
-      const revLinkEl = document.getElementById('tutorReviewsLink');
-      if (revLinkEl) revLinkEl.textContent = `${translations[currentLang].view_all} (${total})`;
-    }
-
-    textarea.value = '';
-    reviewSelectedRating = 5;
-    updateStarUI(5);
-    showGlobalToast(translations[currentLang].review_success);
-  });
-}
-
-initReviewForm();
-
-// -----------------------------------------------
 // INICIALIZACIÓN
 // -----------------------------------------------
 setLanguage(currentLang);
+
+// Carga los datos que vienen del servidor (la página ya se ve con el catálogo de ejemplo)
+async function initApiData() {
+  loadApiTutors(); // la lista de tutores es pública, no necesita sesión
+
+  if (NoesisAPI.getToken()) {
+    try {
+      NoesisAPI.cacheUser(await NoesisAPI.me()); // confirma que el token sigue vigente
+    } catch { /* token vencido: api.js ya cerró la sesión */ }
+  }
+  syncUserNavIcon();
+  await Promise.all([syncFavorites(), refreshApiBookings(), loadApiRequests()]);
+}
+initApiData();

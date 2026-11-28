@@ -1,12 +1,9 @@
 // ============================================================
 //  NOESIS — perfil.js
-//  Lee la sesión simulada guardada en localStorage y muestra
-//  los datos del usuario. Si no hay sesión activa, muestra
+//  Pide al backend (Noesis API, ver api.js) los datos del usuario con
+//  sesión activa y los muestra. Si no hay sesión válida, muestra
 //  un mensaje invitando a iniciar sesión o registrarse.
 // ============================================================
-
-const USERS_KEY = "noesis_users";
-const SESSION_KEY = "noesis_session";
 
 const translations = {
   es: {
@@ -15,13 +12,13 @@ const translations = {
     no_session_title: "No has iniciado sesión",
     no_session_text: "Inicia sesión o crea una cuenta para ver tu perfil de estudiante.",
     go_login: "Ir a inicio de sesión",
-    profile_tag: "Cuenta simulada · localStorage",
+    profile_tag: "Cuenta Noesis",
     detail_university: "Universidad",
     detail_location: "Ubicación",
     detail_member_since: "Miembro desde",
     profile_go_market: "Explorar el marketplace",
     logout_btn: "Cerrar sesión",
-    profile_note: "Esta cuenta es solo una simulación con localStorage para fines de prototipo — no hay servidor real detrás.",
+    profile_note: "Tu cuenta y tus publicaciones se guardan en el servidor de Noesis.",
     toast_logout: "Sesión cerrada.",
     my_listings_title: "Mis publicaciones",
     my_listings_empty: "Todavía no has publicado ningún producto. ¡Ve al marketplace y vende algo!",
@@ -33,8 +30,6 @@ const translations = {
     field_tutor_subject: "Materia principal",
     field_tutor_price: "Precio por hora (B/.)",
     field_tutor_bio: "Cuéntanos de ti como tutor",
-    field_tutor_photo: "Foto de perfil",
-    field_tutor_phone: "Número de contacto",
     edit_tutor_profile: "Editar",
     view_in_community: "Ver en la comunidad",
     save_changes: "Guardar cambios",
@@ -42,7 +37,9 @@ const translations = {
     find_tutors: "Buscar tutores",
     cat_physics: "Física", cat_chemistry: "Química", cat_economics: "Economía",
     cat_biology: "Biología", cat_math: "Matemáticas", cat_english: "Inglés", cat_systems: "Sistemas",
-    toast_tutor_updated: "¡Perfil de tutor actualizado!"
+    toast_tutor_updated: "¡Perfil de tutor actualizado!",
+    err_network: "No se pudo conectar con el servidor. ¿Está encendido el backend?",
+    err_tutor_save: "No se pudieron guardar los cambios."
   },
   en: {
     back_menu: "Back to menu",
@@ -50,13 +47,13 @@ const translations = {
     no_session_title: "You're not logged in",
     no_session_text: "Log in or create an account to see your student profile.",
     go_login: "Go to login",
-    profile_tag: "Simulated account · localStorage",
+    profile_tag: "Noesis account",
     detail_university: "University",
     detail_location: "Location",
     detail_member_since: "Member since",
     profile_go_market: "Explore the marketplace",
     logout_btn: "Log out",
-    profile_note: "This account is only a localStorage simulation for prototyping — there's no real server behind it.",
+    profile_note: "Your account and your listings are stored on the Noesis server.",
     toast_logout: "Signed out.",
     my_listings_title: "My listings",
     my_listings_empty: "You haven't published any products yet. Go to the marketplace and sell something!",
@@ -68,8 +65,6 @@ const translations = {
     field_tutor_subject: "Main subject",
     field_tutor_price: "Price per hour (B/.)",
     field_tutor_bio: "Tell us about yourself as a tutor",
-    field_tutor_photo: "Profile photo",
-    field_tutor_phone: "Contact number",
     edit_tutor_profile: "Edit",
     view_in_community: "View in community",
     save_changes: "Save changes",
@@ -77,7 +72,9 @@ const translations = {
     find_tutors: "Find tutors",
     cat_physics: "Physics", cat_chemistry: "Chemistry", cat_economics: "Economics",
     cat_biology: "Biology", cat_math: "Mathematics", cat_english: "English", cat_systems: "Systems",
-    toast_tutor_updated: "Tutor profile updated!"
+    toast_tutor_updated: "Tutor profile updated!",
+    err_network: "Could not reach the server. Is the backend running?",
+    err_tutor_save: "Could not save your changes."
   }
 };
 
@@ -92,22 +89,6 @@ function setLanguage(lang) {
 }
 
 setLanguage(localStorage.getItem('noesis_lang') || 'es');
-
-function getUsers() {
-  try {
-    return JSON.parse(localStorage.getItem(USERS_KEY)) || [];
-  } catch {
-    return [];
-  }
-}
-
-function getSession() {
-  try {
-    return JSON.parse(localStorage.getItem(SESSION_KEY));
-  } catch {
-    return null;
-  }
-}
 
 function formatDate(isoString, lang) {
   try {
@@ -125,8 +106,8 @@ const profileCard = document.getElementById('profileCard');
 const lang = localStorage.getItem('noesis_lang') || 'es';
 const profileToast = document.getElementById('profileToast');
 
-const session = getSession();
-const user = session ? getUsers().find(u => u.email === session.email) : null;
+// Se llena en initProfile() con los datos que devuelve el servidor
+let user = null;
 
 // Etiquetas de materia (mismas categorías que usa comunidad.html)
 const CATEGORY_LABELS = {
@@ -158,21 +139,7 @@ function populateTutorProfileView() {
   const subjectLabel = CATEGORY_LABELS[user.tutorSubject] ? CATEGORY_LABELS[user.tutorSubject][lang] : (user.tutorSubject || '—');
   document.getElementById('tutorProfileSubject').textContent = subjectLabel;
   document.getElementById('tutorProfilePrice').textContent = `B/. ${Number(user.tutorPrice || 0).toFixed(2)}`;
-  document.getElementById('tutorProfilePhone').textContent = user.tutorPhone || '—';
   document.getElementById('tutorProfileBio').textContent = user.tutorBio || '—';
-
-  const photoPreview = document.getElementById('tutorProfilePhotoPreview');
-  const photoPlaceholder = document.getElementById('tutorProfilePhotoPlaceholder');
-  if (photoPreview && photoPlaceholder) {
-    if (user.tutorPhoto) {
-      photoPreview.src = user.tutorPhoto;
-      photoPreview.style.display = 'block';
-      photoPlaceholder.style.display = 'none';
-    } else {
-      photoPreview.style.display = 'none';
-      photoPlaceholder.style.display = 'flex';
-    }
-  }
 }
 
 function initTutorProfile() {
@@ -191,31 +158,13 @@ function initTutorProfile() {
   const form = document.getElementById('tutorProfileForm');
   const editBtn = document.getElementById('editTutorProfileBtn');
   const cancelBtn = document.getElementById('cancelEditTutorBtn');
-  const editPhotoInput = document.getElementById('editTutorPhoto');
-  const editPhotoPreview = document.getElementById('editTutorPhotoPreview');
-  const editPhotoPlaceholder = document.getElementById('editTutorPhotoPlaceholder');
-
-  function showEditPhoto(src) {
-    if (!editPhotoPreview || !editPhotoPlaceholder) return;
-    if (src) {
-      editPhotoPreview.src = src;
-      editPhotoPreview.style.display = 'block';
-      editPhotoPlaceholder.style.display = 'none';
-    } else {
-      editPhotoPreview.style.display = 'none';
-      editPhotoPlaceholder.style.display = 'flex';
-    }
-  }
 
   // Estos listeners se adjuntan UNA sola vez (initTutorProfile solo
   // se llama una vez al cargar la página).
   editBtn.addEventListener('click', () => {
     document.getElementById('editTutorSubject').value = user.tutorSubject || 'physics';
     document.getElementById('editTutorPrice').value = user.tutorPrice || '';
-    document.getElementById('editTutorPhone').value = user.tutorPhone || '';
     document.getElementById('editTutorBio').value = user.tutorBio || '';
-    if (editPhotoInput) editPhotoInput.value = '';
-    showEditPhoto(user.tutorPhoto || null);
     viewBox.style.display = 'none';
     form.classList.add('show');
   });
@@ -225,93 +174,54 @@ function initTutorProfile() {
     viewBox.style.display = 'flex';
   });
 
-  // Vista previa al elegir una foto nueva en el formulario de edición
-  if (editPhotoInput) {
-    editPhotoInput.addEventListener('change', () => {
-      const file = editPhotoInput.files[0];
-      if (!file) {
-        showEditPhoto(user.tutorPhoto || null);
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = () => showEditPhoto(reader.result);
-      reader.readAsDataURL(file);
-    });
-  }
-
-  form.addEventListener('submit', (e) => {
+  form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const newSubject = document.getElementById('editTutorSubject').value;
     const newPrice = parseFloat(document.getElementById('editTutorPrice').value);
-    const newPhone = document.getElementById('editTutorPhone').value.trim();
     const newBio = document.getElementById('editTutorBio').value.trim();
 
     if (!newSubject || isNaN(newPrice) || newPrice <= 0 || !newBio) return;
 
-    function finishSave(newPhoto) {
-      const users = getUsers();
-      const idx = users.findIndex(u => u.email === user.email);
-      if (idx !== -1) {
-        users[idx].tutorSubject = newSubject;
-        users[idx].tutorPrice = newPrice;
-        users[idx].tutorPhone = newPhone;
-        users[idx].phone = newPhone;
-        users[idx].tutorBio = newBio;
-        if (newPhoto) users[idx].tutorPhoto = newPhoto;
-        localStorage.setItem(USERS_KEY, JSON.stringify(users));
-        user.tutorSubject = newSubject;
-        user.tutorPrice = newPrice;
-        user.tutorPhone = newPhone;
-        user.phone = newPhone;
-        user.tutorBio = newBio;
-        if (newPhoto) user.tutorPhoto = newPhoto;
-      }
-
-      form.classList.remove('show');
-      viewBox.style.display = 'flex';
-      showProfileToast(translations[lang].toast_tutor_updated);
-      populateTutorProfileView();
+    try {
+      await NoesisAPI.updateTutorProfile({ subject: newSubject, price: newPrice, bio: newBio });
+    } catch (err) {
+      showProfileToast(err.status === 0 ? translations[lang].err_network : translations[lang].err_tutor_save);
+      return;
     }
 
-    // La foto solo se vuelve a leer si se eligió un archivo nuevo;
-    // si no, se conserva la que ya tenía guardada.
-    const photoFile = editPhotoInput && editPhotoInput.files[0] ? editPhotoInput.files[0] : null;
-    if (photoFile) {
-      const reader = new FileReader();
-      reader.onload = () => finishSave(reader.result);
-      reader.onerror = () => finishSave(null);
-      reader.readAsDataURL(photoFile);
-    } else {
-      finishSave(null);
-    }
+    user.tutorSubject = newSubject;
+    user.tutorPrice = newPrice;
+    user.tutorBio = newBio;
+    NoesisAPI.cacheUser(user); // mantiene al día lo que lee comunidad.js
+
+    form.classList.remove('show');
+    viewBox.style.display = 'flex';
+    showProfileToast(translations[lang].toast_tutor_updated);
+    populateTutorProfileView();
   });
 }
 
 // -----------------------------------------------
-// MIS PUBLICACIONES (productos guardados en
-// "noesis_user_products" cuyo ownerEmail coincide
-// con el usuario de la sesión activa)
+// MIS PUBLICACIONES (productos del servidor cuyo dueño es
+// el usuario de la sesión activa: GET /api/products/mine)
 // -----------------------------------------------
-const USER_PRODUCTS_KEY = "noesis_user_products";
-
-function loadUserProducts() {
-  try {
-    return JSON.parse(localStorage.getItem(USER_PRODUCTS_KEY)) || [];
-  } catch {
-    return [];
-  }
+function escapeHTML(str) {
+  return String(str ?? '').replace(/[&<>"']/g, c => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
 }
 
-function saveUserProducts(list) {
-  localStorage.setItem(USER_PRODUCTS_KEY, JSON.stringify(list));
-}
-
-function renderMyListings() {
+async function renderMyListings() {
   const myListingsGrid = document.getElementById('myListingsGrid');
   const myListingsEmpty = document.getElementById('myListingsEmpty');
   if (!myListingsGrid) return;
 
-  const mine = loadUserProducts().filter(p => p.ownerEmail === user.email);
+  let mine = [];
+  try {
+    mine = await NoesisAPI.getMyProducts();
+  } catch {
+    mine = []; // sin conexión o sesión vencida
+  }
 
   myListingsGrid.innerHTML = '';
   myListingsEmpty.classList.toggle('show', mine.length === 0);
@@ -320,42 +230,53 @@ function renderMyListings() {
     const card = document.createElement('div');
     card.className = 'my-listing-card';
     card.innerHTML = `
-      <img src="${product.image}" alt="${product.name}">
-      <span class="my-listing-name">${product.name}</span>
+      <img src="${escapeHTML(product.image)}" alt="${escapeHTML(product.title)}">
+      <span class="my-listing-name">${escapeHTML(product.title)}</span>
       <span class="my-listing-price">B/. ${Number(product.price).toFixed(2)}</span>
       <button class="my-listing-delete" type="button">
         <i class="fa-solid fa-trash"></i>
       </button>
     `;
     const deleteBtn = card.querySelector('.my-listing-delete');
-    deleteBtn.addEventListener('click', () => {
+    deleteBtn.addEventListener('click', async () => {
       if (!window.confirm(translations[lang].delete_confirm)) return;
-      const remaining = loadUserProducts().filter(p => p.id !== product.id);
-      saveUserProducts(remaining);
-      profileToast.textContent = translations[lang].delete_success;
-      profileToast.classList.add('show');
-      setTimeout(() => profileToast.classList.remove('show'), 2200);
+      try {
+        await NoesisAPI.deleteProduct(product.id);
+      } catch (err) {
+        showProfileToast(err.status === 0 ? translations[lang].err_network : translations[lang].err_tutor_save);
+        return;
+      }
+      showProfileToast(translations[lang].delete_success);
       renderMyListings();
     });
     myListingsGrid.appendChild(card);
   });
 }
 
-if (!user) {
-  noSession.classList.add('show');
-} else {
+async function initProfile() {
+  if (!NoesisAPI.getToken()) {
+    noSession.classList.add('show');
+    return;
+  }
+
+  try {
+    user = await NoesisAPI.me();
+  } catch (err) {
+    if (err.status === 0) showProfileToast(translations[lang].err_network);
+    noSession.classList.add('show');
+    return;
+  }
+
   profileCard.classList.add('show');
 
   document.getElementById('profileAvatar').textContent = user.name.trim().charAt(0).toUpperCase() || 'N';
   document.getElementById('profileName').textContent = user.name;
   document.getElementById('profileEmail').textContent = user.email;
-  document.getElementById('profileUniversity').textContent = user.university;
-  document.getElementById('profileLocation').textContent = user.location;
+  document.getElementById('profileUniversity').textContent = user.university || '—';
+  document.getElementById('profileLocation').textContent = user.location || '—';
   document.getElementById('profileSince').textContent = formatDate(user.createdAt, lang);
 
-  // Insignia de rol (Estudiante / Tutor). Las cuentas creadas antes
-  // de este cambio no tienen "role" guardado — las tratamos como
-  // estudiante por defecto.
+  // Insignia de rol (Estudiante / Tutor)
   const role = user.role === 'tutor' ? 'tutor' : 'student';
   const roleBadge = document.getElementById('profileRoleBadge');
   if (roleBadge) {
@@ -365,9 +286,12 @@ if (!user) {
   const studentShortcut = document.getElementById('studentShortcut');
   if (studentShortcut) studentShortcut.classList.toggle('show', role === 'student');
 
+  NoesisAPI.cacheUser(user); // mantiene al día lo que leen otras páginas
   initTutorProfile();
   renderMyListings();
 }
+
+initProfile();
 
 // -----------------------------------------------
 // CERRAR SESIÓN
@@ -376,7 +300,7 @@ const logoutBtn = document.getElementById('logoutBtn');
 
 if (logoutBtn) {
   logoutBtn.addEventListener('click', () => {
-    localStorage.removeItem(SESSION_KEY);
+    NoesisAPI.clearSession();
     profileToast.textContent = translations[lang].toast_logout;
     profileToast.classList.add('show');
     setTimeout(() => { window.location.href = 'login.html'; }, 700);
