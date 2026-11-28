@@ -315,6 +315,19 @@ const translations = {
     cart_clear: "Vaciar carrito",
     cart_removed_toast: "Producto eliminado",
     cart_cleared_toast: "Carrito vaciado",
+    pay_title: "Pagar con PayPal",
+    pay_note: "El pago se procesa de forma segura con PayPal. Noesis no ve los datos de tu tarjeta.",
+    pay_step: "Pago {n} de {total}",
+    pay_total: "Total",
+    pay_seller: "Vendedor",
+    pay_loading: "Cargando PayPal...",
+    pay_login_required: "Inicia sesión para comprar.",
+    pay_example_only: "Este es un producto de ejemplo y no se puede comprar.",
+    pay_skipped: "Los productos de ejemplo del carrito no se incluyeron en el pago.",
+    pay_success: "¡Pago realizado con éxito! 🎉",
+    pay_pending: "Tu pago quedó pendiente de confirmación. Revisa tu perfil en unos minutos.",
+    pay_error: "No se pudo completar el pago. Intenta de nuevo.",
+    pay_cancelled: "Pago cancelado.",
     cart_checkout_success: "¡Compra realizada con éxito! 🎉",
     cart_checkout_empty: "Tu carrito está vacío",
     footer_desc: "El marketplace universitario de<br>David, Chiriquí.",
@@ -388,6 +401,19 @@ const translations = {
     cart_clear: "Clear cart",
     cart_removed_toast: "Item removed",
     cart_cleared_toast: "Cart cleared",
+    pay_title: "Pay with PayPal",
+    pay_note: "Payment is processed securely by PayPal. Noesis never sees your card details.",
+    pay_step: "Payment {n} of {total}",
+    pay_total: "Total",
+    pay_seller: "Seller",
+    pay_loading: "Loading PayPal...",
+    pay_login_required: "Log in to buy.",
+    pay_example_only: "This is a sample product and can't be purchased.",
+    pay_skipped: "Sample products in your cart were not included in the payment.",
+    pay_success: "Payment completed successfully! 🎉",
+    pay_pending: "Your payment is pending confirmation. Check your profile in a few minutes.",
+    pay_error: "The payment could not be completed. Please try again.",
+    pay_cancelled: "Payment cancelled.",
     cart_checkout_success: "Purchase completed successfully! 🎉",
     cart_checkout_empty: "Your cart is empty",
     footer_desc: "The university marketplace of<br>David, Chiriquí.",
@@ -910,16 +936,24 @@ if (addToCartBtn) {
 if (buyNowBtn) {
   buyNowBtn.addEventListener('click', () => {
     if (!currentOpenProduct) return;
+    const lang = localStorage.getItem('noesis_lang') || 'es';
     buyNowBtn.classList.remove('pulse');
     void buyNowBtn.offsetWidth;
     buyNowBtn.classList.add('pulse');
 
-    // "Comprar ahora": agrega el producto al carrito y abre el
-    // carrito de inmediato para que el usuario finalice la compra.
-    addToCart(currentOpenProduct, 1);
+    // Solo los productos publicados por usuarios (los del servidor) se pueden pagar.
+    if (!currentOpenProduct.apiId) {
+      showToast(translations[lang].pay_example_only);
+      return;
+    }
+    if (!getCurrentUser()) {
+      showToast(translations[lang].pay_login_required);
+      setTimeout(() => { window.location.href = 'login.html'; }, 900);
+      return;
+    }
+
     modal.classList.remove('show');
-    if (typeof langDropdown !== 'undefined' && langDropdown) langDropdown.classList.remove('open');
-    openCartDropdown();
+    startPayment([{ product: currentOpenProduct, qty: 1 }]);
   });
 }
 
@@ -1210,9 +1244,30 @@ if (cartCheckoutBtn) {
       showGlobalToast(translations[lang].cart_checkout_empty);
       return;
     }
-    showGlobalToast(translations[lang].cart_checkout_success);
-    clearCart();
+    if (!getCurrentUser()) {
+      showGlobalToast(translations[lang].pay_login_required);
+      setTimeout(() => { window.location.href = 'login.html'; }, 900);
+      return;
+    }
+
+    // Se paga producto por producto (cada vendedor cobra en su propio PayPal).
+    // Los productos de ejemplo no se pueden pagar: se dejan fuera.
+    const items = [];
+    let skipped = 0;
+    cart.forEach(ci => {
+      const p = resolveProductByKey(ci.key);
+      if (p && p.apiId) items.push({ product: p, qty: ci.qty, cartKey: ci.key });
+      else skipped++;
+    });
+
+    if (items.length === 0) {
+      showGlobalToast(translations[lang].pay_example_only);
+      return;
+    }
+    if (skipped > 0) showGlobalToast(translations[lang].pay_skipped);
+
     closeCartDropdown();
+    startPayment(items);
   });
 }
 
@@ -1228,6 +1283,121 @@ window.addEventListener('storage', (e) => {
     renderCart();
   }
 });
+
+// -----------------------------------------------
+// PAGO CON PAYPAL
+// El navegador solo pide el botón de PayPal. El precio, la comisión
+// de Noesis (10%) y el vendedor los decide el servidor; aquí nunca se
+// mandan montos. Si hay varios productos, se pagan uno tras otro.
+// -----------------------------------------------
+const payModal = document.getElementById('payModal');
+const closePayModalBtn = document.getElementById('closePayModal');
+const payStepEl = document.getElementById('payStep');
+const paySummaryEl = document.getElementById('paySummary');
+const payErrorEl = document.getElementById('payError');
+const payButtonsEl = document.getElementById('payButtons');
+
+let payQueue = [];
+let payQueueTotal = 0;
+let paypalLoadedFor = null;
+
+function payText(key) {
+  const lang = localStorage.getItem('noesis_lang') || 'es';
+  return translations[lang][key] || '';
+}
+
+function showPayError(message) {
+  payErrorEl.textContent = message;
+  payErrorEl.classList.add('visible');
+}
+
+function closePayModal() {
+  payModal.classList.remove('show');
+  payQueue = [];
+  payQueueTotal = 0;
+  payButtonsEl.innerHTML = '';
+  payErrorEl.classList.remove('visible');
+}
+
+// El SDK de PayPal se carga con el merchant-id del vendedor de cada producto
+function loadPayPalSdk(cfg) {
+  return new Promise((resolve, reject) => {
+    if (window.paypal && paypalLoadedFor === cfg.merchantId) return resolve();
+
+    const old = document.getElementById('paypal-sdk');
+    if (old) old.remove();
+    try { delete window.paypal; } catch { window.paypal = undefined; }
+
+    const s = document.createElement('script');
+    s.id = 'paypal-sdk';
+    s.src = 'https://www.paypal.com/sdk/js?client-id=' + encodeURIComponent(cfg.clientId) +
+      '&merchant-id=' + encodeURIComponent(cfg.merchantId) +
+      '&currency=' + encodeURIComponent(cfg.currency) + '&intent=capture';
+    if (cfg.bnCode) s.setAttribute('data-partner-attribution-id', cfg.bnCode);
+    s.onload = () => { paypalLoadedFor = cfg.merchantId; resolve(); };
+    s.onerror = () => reject(new Error('sdk'));
+    document.head.appendChild(s);
+  });
+}
+
+function startPayment(items) {
+  payQueue = items.slice();
+  payQueueTotal = items.length;
+  payModal.classList.add('show');
+  showNextPayment();
+}
+
+async function showNextPayment() {
+  const item = payQueue[0];
+  if (!item) { closePayModal(); return; }
+
+  const lang = localStorage.getItem('noesis_lang') || 'es';
+  const { product, qty } = item;
+  const name = productNamesTranslations[lang][product.name] || product.name;
+
+  payErrorEl.classList.remove('visible');
+  payStepEl.textContent = payQueueTotal > 1
+    ? payText('pay_step').replace('{n}', payQueueTotal - payQueue.length + 1).replace('{total}', payQueueTotal)
+    : '';
+  paySummaryEl.innerHTML = `
+    <span class="pay-summary-name">${escapeHTML(name)}${qty > 1 ? ' × ' + qty : ''}</span>
+    <span class="pay-summary-seller">${payText('pay_seller')}: ${escapeHTML(product.seller.name)}</span>
+    <div class="pay-summary-total"><span>${payText('pay_total')}</span><strong>${formatPrice(Number(product.price) * qty)}</strong></div>
+  `;
+  payButtonsEl.innerHTML = `<div class="pay-loading">${payText('pay_loading')}</div>`;
+
+  try {
+    const cfg = await NoesisAPI.paymentConfig(product.apiId);
+    await loadPayPalSdk(cfg);
+    payButtonsEl.innerHTML = '';
+
+    paypal.Buttons({
+      createOrder: async () => (await NoesisAPI.createOrder(product.apiId, qty)).id,
+      onApprove: async (data) => {
+        try {
+          const r = await NoesisAPI.captureOrder(data.orderID);
+          if (!r.ok) { showPayError(payText('pay_pending')); return; }
+        } catch (err) {
+          showPayError(err.status === 0 ? payText('err_network') : (err.message || payText('pay_error')));
+          return;
+        }
+        if (item.cartKey !== undefined) removeFromCart(item.cartKey);
+        payQueue.shift();
+        showGlobalToast(payText('pay_success'));
+        if (payQueue.length) showNextPayment(); else closePayModal();
+      },
+      onCancel: () => showPayError(payText('pay_cancelled')),
+      onError: (err) => { console.error(err); showPayError(payText('pay_error')); }
+    }).render(payButtonsEl);
+  } catch (err) {
+    payButtonsEl.innerHTML = '';
+    showPayError(err.status === 0 ? payText('err_network') : (err.message === 'sdk' ? payText('pay_error') : (err.message || payText('pay_error'))));
+  }
+}
+
+if (closePayModalBtn) closePayModalBtn.addEventListener('click', closePayModal);
+window.addEventListener('click', (e) => { if (e.target === payModal) closePayModal(); });
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && payModal.classList.contains('show')) closePayModal(); });
 
 // -----------------------------------------------
 // PUBLICAR UN PRODUCTO

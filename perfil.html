@@ -173,6 +173,30 @@
       </button>
     </div>
 
+    <!-- Cobros con PayPal: el vendedor conecta su cuenta para recibir el pago de sus ventas -->
+    <div class="my-listings" id="paypalSection">
+      <h3 class="my-listings-title">
+        <i class="fa-brands fa-paypal"></i>
+        <span data-i18n="paypal_title">Cobros con PayPal</span>
+      </h3>
+      <p class="paypal-status" id="paypalStatus">—</p>
+      <button class="auth-btn auth-btn-primary" id="connectPaypalBtn" type="button">
+        <i class="fa-brands fa-paypal"></i>
+        <span data-i18n="paypal_connect">Conectar mi PayPal</span>
+      </button>
+      <p class="paypal-hint" data-i18n="paypal_hint">Para vender necesitas conectar tu cuenta PayPal. El pago llega directo a tu cuenta; Noesis retiene una comisión del 10% por cada venta.</p>
+    </div>
+
+    <!-- Compras y ventas -->
+    <div class="my-listings">
+      <h3 class="my-listings-title">
+        <i class="fa-solid fa-receipt"></i>
+        <span data-i18n="orders_title">Mis compras y ventas</span>
+      </h3>
+      <div class="orders-list" id="ordersList"></div>
+      <p class="my-listings-empty" id="ordersEmpty" data-i18n="orders_empty">Todavía no tienes compras ni ventas.</p>
+    </div>
+
     <!-- Mis publicaciones (productos que este usuario ha publicado) -->
     <div class="my-listings">
       <h3 class="my-listings-title">

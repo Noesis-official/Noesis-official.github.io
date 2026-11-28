@@ -124,6 +124,15 @@
     // --- Material de estudio (kits) ---
     getKits: () => request('/study'),
     createKit: (data) => request('/study', { method: 'POST', body: data, auth: true }),
-    deleteKit: (id) => request('/study/' + id, { method: 'DELETE', auth: true })
+    deleteKit: (id) => request('/study/' + id, { method: 'DELETE', auth: true }),
+
+    // --- Pagos (PayPal) ---
+    paymentConfig: (productId) => request('/payments/config/' + productId),
+    createOrder: (productId, quantity = 1) => request('/payments/orders', { method: 'POST', body: { productId, quantity }, auth: true }),
+    captureOrder: (paypalOrderId) => request('/payments/orders/' + encodeURIComponent(paypalOrderId) + '/capture', { method: 'POST', auth: true }),
+    myOrders: () => request('/payments/orders/mine', { auth: true }),
+    paypalOnboard: () => request('/payments/seller/onboard', { method: 'POST', auth: true }),
+    paypalLink: (merchantId) => request('/payments/seller/link', { method: 'POST', body: { merchantId }, auth: true }),
+    paypalStatus: () => request('/payments/seller/status', { auth: true })
   };
 })();

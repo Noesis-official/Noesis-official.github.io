@@ -2150,3 +2150,33 @@ body.nav-open .navbar{
 }
 .mascot-widget:hover .mascot-widget-close{ opacity:1; }
 @media (max-width:768px){ .mascot-widget-img{ width:70px; } }
+
+
+/* ==========================================
+   MODAL DE PAGO (PayPal)
+========================================== */
+.pay-content{ width:480px; }
+.pay-step{
+    font-size:.8rem; font-weight:600; letter-spacing:.06em; text-transform:uppercase;
+    color:var(--green-mid); margin:6px 0 10px; min-height:1em;
+}
+.pay-summary{
+    background:var(--white); border:2px solid var(--green-pastel); border-radius:16px;
+    padding:16px 18px; margin-bottom:16px; display:flex; flex-direction:column; gap:6px;
+}
+.pay-summary-name{ font-weight:600; color:var(--green-dark); }
+.pay-summary-seller{ font-size:.82rem; opacity:.75; }
+.pay-summary-total{
+    display:flex; justify-content:space-between; align-items:baseline;
+    margin-top:8px; padding-top:10px; border-top:1px dashed var(--green-mid);
+    font-weight:600; color:var(--green-dark);
+}
+.pay-summary-total strong{ font-family:var(--font-title); font-size:1.7rem; }
+.pay-buttons{ min-height:48px; }
+.pay-loading{ text-align:center; font-size:.9rem; opacity:.7; padding:12px 0; }
+.pay-error{
+    display:none; background:#FBE9E7; color:#B4534B; border:1px solid #E7B9B4;
+    border-radius:12px; padding:10px 14px; font-size:.86rem; margin-bottom:12px;
+}
+.pay-error.visible{ display:block; }
+.pay-note{ font-size:.74rem; opacity:.65; margin-top:14px; text-align:center; }

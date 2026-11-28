@@ -385,6 +385,29 @@
 </footer>
 
 <!-- Toast global (fuera de los modales) para confirmar acciones del carrito -->
+<!-- ===========================
+     MODAL DE PAGO (PayPal)
+     El botón de PayPal se inyecta desde marketplace.js
+=========================== -->
+<div class="modal" id="payModal">
+    <div class="modal-content pay-content">
+
+        <span class="close" id="closePayModal">&times;</span>
+
+        <div class="modal-header">
+            <div class="modal-icon"><i class="fa-brands fa-paypal"></i></div>
+            <h2 class="modal-title" data-i18n="pay_title">Pagar con PayPal</h2>
+        </div>
+
+        <p class="pay-step" id="payStep"></p>
+        <div class="pay-summary" id="paySummary"></div>
+        <div class="pay-error" id="payError"></div>
+        <div class="pay-buttons" id="payButtons"></div>
+        <p class="pay-note" data-i18n="pay_note">El pago se procesa de forma segura con PayPal. Noesis no ve los datos de tu tarjeta.</p>
+
+    </div>
+</div>
+
 <div class="toast-global" id="globalToast"></div>
 
 <script src="api.js"></script>

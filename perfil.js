@@ -39,7 +39,23 @@ const translations = {
     cat_biology: "Biología", cat_math: "Matemáticas", cat_english: "Inglés", cat_systems: "Sistemas",
     toast_tutor_updated: "¡Perfil de tutor actualizado!",
     err_network: "No se pudo conectar con el servidor. ¿Está encendido el backend?",
-    err_tutor_save: "No se pudieron guardar los cambios."
+    err_tutor_save: "No se pudieron guardar los cambios.",
+    paypal_title: "Cobros con PayPal",
+    paypal_connect: "Conectar mi PayPal",
+    paypal_connected: "✓ Tu PayPal está conectado. Ya puedes recibir pagos.",
+    paypal_disconnected: "Aún no has conectado tu PayPal. Sin esto, nadie puede comprar tus productos.",
+    paypal_hint: "Para vender necesitas conectar tu cuenta PayPal. El pago llega directo a tu cuenta; Noesis retiene una comisión del 10% por cada venta.",
+    paypal_linked: "¡PayPal conectado!",
+    paypal_link_error: "No se pudo conectar tu PayPal.",
+    paypal_unavailable: "Los pagos con PayPal aún no están disponibles.",
+    orders_title: "Mis compras y ventas",
+    orders_empty: "Todavía no tienes compras ni ventas.",
+    order_buy: "Compra",
+    order_sell: "Venta",
+    order_status_pagada: "Pagada",
+    order_status_pendiente: "Pendiente",
+    order_you_receive: "Recibes",
+    order_fee: "comisión"
   },
   en: {
     back_menu: "Back to menu",
@@ -74,7 +90,23 @@ const translations = {
     cat_biology: "Biology", cat_math: "Mathematics", cat_english: "English", cat_systems: "Systems",
     toast_tutor_updated: "Tutor profile updated!",
     err_network: "Could not reach the server. Is the backend running?",
-    err_tutor_save: "Could not save your changes."
+    err_tutor_save: "Could not save your changes.",
+    paypal_title: "Payments with PayPal",
+    paypal_connect: "Connect my PayPal",
+    paypal_connected: "✓ Your PayPal is connected. You can receive payments.",
+    paypal_disconnected: "You haven't connected your PayPal yet. Without it, nobody can buy your products.",
+    paypal_hint: "To sell you need to connect your PayPal account. Payment goes straight to your account; Noesis keeps a 10% commission on each sale.",
+    paypal_linked: "PayPal connected!",
+    paypal_link_error: "Could not connect your PayPal.",
+    paypal_unavailable: "PayPal payments are not available yet.",
+    orders_title: "My purchases and sales",
+    orders_empty: "You don't have any purchases or sales yet.",
+    order_buy: "Purchase",
+    order_sell: "Sale",
+    order_status_pagada: "Paid",
+    order_status_pendiente: "Pending",
+    order_you_receive: "You receive",
+    order_fee: "fee"
   }
 };
 
@@ -253,6 +285,81 @@ async function renderMyListings() {
   });
 }
 
+// -----------------------------------------------
+// COBROS CON PAYPAL (vendedor) Y COMPRAS/VENTAS
+// -----------------------------------------------
+// Cuando el vendedor vuelve de PayPal, la dirección trae merchantIdInPayPal.
+// Se lo manda al servidor, que lo verifica con PayPal antes de guardarlo.
+async function handlePaypalReturn() {
+  const params = new URLSearchParams(window.location.search);
+  const merchantId = params.get('merchantIdInPayPal');
+  if (!merchantId) return;
+  try {
+    await NoesisAPI.paypalLink(merchantId);
+    showProfileToast(translations[lang].paypal_linked);
+  } catch (err) {
+    showProfileToast(err.status === 0 ? translations[lang].err_network : (err.message || translations[lang].paypal_link_error));
+  }
+  window.history.replaceState(null, '', window.location.pathname); // limpia la dirección
+}
+
+async function initPaypal() {
+  const statusEl = document.getElementById('paypalStatus');
+  const btn = document.getElementById('connectPaypalBtn');
+  if (!statusEl || !btn) return;
+
+  try {
+    const { connected } = await NoesisAPI.paypalStatus();
+    statusEl.textContent = connected ? translations[lang].paypal_connected : translations[lang].paypal_disconnected;
+    statusEl.className = 'paypal-status ' + (connected ? 'connected' : 'disconnected');
+    btn.style.display = connected ? 'none' : '';
+  } catch (err) {
+    statusEl.textContent = err.status === 503 ? translations[lang].paypal_unavailable : '—';
+    btn.style.display = err.status === 503 ? 'none' : '';
+  }
+
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    try {
+      const { url } = await NoesisAPI.paypalOnboard();
+      window.location.href = url; // PayPal pide iniciar sesión y dar permiso a Noesis
+    } catch (err) {
+      showProfileToast(err.status === 0 ? translations[lang].err_network : (err.message || translations[lang].paypal_link_error));
+      btn.disabled = false;
+    }
+  });
+}
+
+async function renderOrders() {
+  const list = document.getElementById('ordersList');
+  const empty = document.getElementById('ordersEmpty');
+  if (!list) return;
+
+  let orders = [];
+  try { orders = await NoesisAPI.myOrders(); } catch { orders = []; }
+
+  list.innerHTML = '';
+  empty.classList.toggle('show', orders.length === 0);
+
+  orders.forEach(o => {
+    const isSale = o.seller_id === user.id;
+    const net = o.amount - o.fee;
+    const row = document.createElement('div');
+    row.className = 'order-row';
+    row.innerHTML = `
+      <div class="order-main">
+        <span class="order-title">${escapeHTML(o.product_title || '—')}${o.quantity > 1 ? ' × ' + o.quantity : ''}</span>
+        <span class="order-meta">${isSale ? translations[lang].order_sell : translations[lang].order_buy} · ${formatDate(o.created_at, lang)}${isSale ? ` · ${translations[lang].order_fee} B/. ${o.fee.toFixed(2)}` : ''}</span>
+      </div>
+      <div class="order-side">
+        <span class="order-amount">B/. ${(isSale ? net : o.amount).toFixed(2)}</span>
+        <span class="order-badge ${escapeHTML(o.status)}">${escapeHTML(translations[lang]['order_status_' + o.status] || o.status)}</span>
+      </div>
+    `;
+    list.appendChild(row);
+  });
+}
+
 async function initProfile() {
   if (!NoesisAPI.getToken()) {
     noSession.classList.add('show');
@@ -289,6 +396,9 @@ async function initProfile() {
   NoesisAPI.cacheUser(user); // mantiene al día lo que leen otras páginas
   initTutorProfile();
   renderMyListings();
+  await handlePaypalReturn();
+  initPaypal();
+  renderOrders();
 }
 
 initProfile();
