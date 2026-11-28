@@ -5,7 +5,7 @@
 //  aquí, o define window.NOESIS_API_URL antes de cargar este archivo.
 // ============================================================
 (function () {
-  const API_BASE = window.NOESIS_API_URL || 'http://localhost:3000/api';
+  const API_BASE = window.NOESIS_API_URL || 'https://noesis-backend-production-d3fb5219.up.railway.app/api';
   const TOKEN_KEY = 'noesis_token';
 
   // Claves antiguas de localStorage: comunidad.js, marketplace, etc. todavía
