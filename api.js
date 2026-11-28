@@ -5,7 +5,7 @@
 //  aquí, o define window.NOESIS_API_URL antes de cargar este archivo.
 // ============================================================
 (function () {
-  const API_BASE = window.NOESIS_API_URL || 'https://noesis-backend-production-d3fb5219.up.railway.app/api';
+  const API_BASE = window.NOESIS_API_URL || 'http://localhost:3000/api';
   const TOKEN_KEY = 'noesis_token';
 
   // Claves antiguas de localStorage: comunidad.js, marketplace, etc. todavía
@@ -119,6 +119,11 @@
     // --- Libros ---
     getBooks: () => request('/books'),
     createBook: (data) => request('/books', { method: 'POST', body: data, auth: true }),
-    deleteBook: (id) => request('/books/' + id, { method: 'DELETE', auth: true })
+    deleteBook: (id) => request('/books/' + id, { method: 'DELETE', auth: true }),
+
+    // --- Material de estudio (kits) ---
+    getKits: () => request('/study'),
+    createKit: (data) => request('/study', { method: 'POST', body: data, auth: true }),
+    deleteKit: (id) => request('/study/' + id, { method: 'DELETE', auth: true })
   };
 })();

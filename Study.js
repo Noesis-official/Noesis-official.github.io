@@ -116,25 +116,52 @@ const products = [
 ];
 
 // -----------------------------------------------
-// KITS PUBLICADOS POR USUARIOS (localStorage)
+// KITS PUBLICADOS POR USUARIOS (backend)
+// Vienen de GET /api/study y se combinan con el catálogo de
+// ejemplo al momento de renderizar. Así lo que publica un
+// estudiante lo ve TODO el mundo, no solo su navegador.
 // -----------------------------------------------
-const USER_PRODUCTS_KEY = "noesis_study_user_products";
 const USERS_KEY = "noesis_users";
 const SESSION_KEY = "noesis_session";
 
-function loadUserProducts() {
-  try {
-    return JSON.parse(localStorage.getItem(USER_PRODUCTS_KEY)) || [];
-  } catch {
-    return [];
-  }
+let apiKits = [];
+
+// Los textos escritos por usuarios nunca se insertan crudos en innerHTML
+function escapeHTML(str) {
+  return String(str ?? '').replace(/[&<>"']/g, c => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
 }
 
-function saveUserProducts(list) {
-  localStorage.setItem(USER_PRODUCTS_KEY, JSON.stringify(list));
+// Kit del servidor -> forma que usa esta página
+function mapApiKit(row) {
+  const created = row.created_at || '';
+  const when = created.includes('T') ? created : created.replace(' ', 'T') + 'Z';
+  const list = Array.isArray(row.includes) ? row.includes : [];
+  return {
+    id: 'sk_' + row.id,        // texto no numérico ni "kit_": no choca con otras claves del carrito
+    apiId: row.id,
+    ownerId: row.seller_id,
+    name: { es: row.name, en: row.name },
+    image: row.image,
+    gallery: [row.image],
+    price: row.price,
+    condition: row.condition,
+    category: row.category,
+    postedAt: when,
+    includes: { es: list, en: list },
+    seller: { name: row.seller_name, university: row.seller_university || '', location: row.seller_location || '' },
+    createdAt: when
+  };
+}
+
+// Se mantiene el nombre para no tocar el resto del código
+function loadUserProducts() {
+  return apiKits;
 }
 
 function getCurrentUser() {
+  if (!NoesisAPI.getToken()) return null; // sin token no hay sesión
   try {
     const session = JSON.parse(localStorage.getItem(SESSION_KEY));
     if (!session || !session.email) return null;
@@ -143,6 +170,10 @@ function getCurrentUser() {
   } catch {
     return null;
   }
+}
+
+function isMyProduct(product, user) {
+  return !!(user && product.ownerId != null && product.ownerId === user.id);
 }
 
 function getAllProducts() {
@@ -187,9 +218,10 @@ const translations = {
     publish_includes_label: "¿Qué incluye? (una por línea)",
     publish_image_label: "Foto del kit",
     publish_submit_btn_study: "Publicar kit",
-    publish_hint: "Simulado con localStorage — tu publicación solo se guarda en este navegador.",
+    publish_hint: "Tu publicación se guarda en Noesis y la verán todos los estudiantes.",
     publish_err_required: "Por favor completa todos los campos y elige una categoría.",
     publish_login_required: "Inicia sesión para publicar un kit.",
+    err_network: "No se pudo conectar con el servidor. ¿Está encendido el backend?",
     publish_success: "¡Kit publicado con éxito! 🎉",
     delete_listing_btn: "Eliminar publicación",
     delete_confirm: "¿Seguro que quieres eliminar esta publicación?",
@@ -257,9 +289,10 @@ const translations = {
     publish_includes_label: "What's included? (one per line)",
     publish_image_label: "Kit photo",
     publish_submit_btn_study: "Publish kit",
-    publish_hint: "Simulated with localStorage — your listing is only saved on this browser.",
+    publish_hint: "Your listing is posted on Noesis and every student will see it.",
     publish_err_required: "Please fill in all fields and choose a category.",
     publish_login_required: "Log in to publish a kit.",
+    err_network: "Could not reach the server. Is the backend running?",
     publish_success: "Kit published successfully! 🎉",
     delete_listing_btn: "Delete listing",
     delete_confirm: "Are you sure you want to delete this listing?",
@@ -347,7 +380,7 @@ function renderProducts(entries, { animate = true } = {}) {
     const displayName = getName(product, lang);
     const detailsLabel = translations[lang].details_btn;
     const seller = product.seller;
-    const isMine = currentUser && product.ownerEmail === currentUser.email;
+    const isMine = isMyProduct(product, currentUser);
 
     // Si la imagen no existe se muestra un recuadro con la ruta que el
     // navegador intentó cargar (no aplica a fotos subidas por el usuario,
@@ -357,18 +390,18 @@ function renderProducts(entries, { animate = true } = {}) {
     card.innerHTML = `
 ${isMine ? `<span class="card-mine-badge">${translations[lang].card_mine_badge}</span>` : ''}
 <div class="card-icon-wrap kit-cover">
-    <img src="${product.image}" alt="${displayName}" loading="lazy"
+    <img src="${escapeHTML(product.image)}" alt="${escapeHTML(displayName)}" loading="lazy"
          onerror="this.parentElement.classList.add('img-missing')">
     <div class="img-placeholder">
       <i class="fa-solid fa-image"></i>
-      <span>${imgHint}</span>
+      <span>${escapeHTML(imgHint)}</span>
     </div>
 </div>
-    <span class="card-name">${displayName}</span>
+    <span class="card-name">${escapeHTML(displayName)}</span>
     ${seller ? `
     <div class="card-seller">
       <i class="fa-solid fa-graduation-cap"></i>
-      <span>${seller.university} · ${seller.location}</span>
+      <span>${escapeHTML(seller.university)} · ${escapeHTML(seller.location)}</span>
     </div>` : ''}
     <button class="card-btn" type="button">${detailsLabel}</button>
   `;
@@ -562,8 +595,9 @@ const notifPanel = document.getElementById('notifPanel');
 const notifPanelBody = document.getElementById('notifPanelBody');
 
 function countNewListingsSince(lastVisitDate) {
+  const me = getCurrentUser();
   return loadUserProducts().filter(p => {
-    if (!p.createdAt) return false;
+    if (!p.createdAt || isMyProduct(p, me)) return false;
     const created = new Date(p.createdAt);
     return !isNaN(created) && created > lastVisitDate;
   }).length;
@@ -706,7 +740,11 @@ function openModal(product) {
     thumb.type = 'button';
     thumb.className = 'gallery-item' + (i === 0 ? ' active' : '');
     thumb.style.animationDelay = `${i * 60}ms`;
-    thumb.innerHTML = `<img src="${src}" alt="${displayName} ${i + 1}" onerror="this.onerror=null;this.src='${product.image}';">`;
+    const thumbImg = document.createElement('img');
+    thumbImg.src = src;
+    thumbImg.alt = `${displayName} ${i + 1}`;
+    thumbImg.onerror = () => { thumbImg.onerror = null; thumbImg.src = product.image; };
+    thumb.appendChild(thumbImg);
 
     thumb.addEventListener('click', () => {
       modalGallery.querySelectorAll('.gallery-item').forEach(el => el.classList.remove('active'));
@@ -733,7 +771,7 @@ function openModal(product) {
 
   // ---- Botón de eliminar publicación (solo si el kit es tuyo) ----
   const currentUser = getCurrentUser();
-  const isMine = currentUser && product.ownerEmail === currentUser.email;
+  const isMine = isMyProduct(product, currentUser);
 
   deleteListingBtn.style.display = isMine ? '' : 'none';
   addToCartBtn.style.display = isMine ? 'none' : '';
@@ -741,20 +779,22 @@ function openModal(product) {
   if (contactSellerBtn) contactSellerBtn.style.display = (isMine || !product.seller) ? 'none' : '';
 
   if (isMine) {
-    deleteListingBtn.onclick = () => {
+    deleteListingBtn.onclick = async () => {
       const lang2 = localStorage.getItem('noesis_lang') || 'es';
       if (!window.confirm(translations[lang2].delete_confirm)) return;
 
-      const userProducts = loadUserProducts().filter(p => p.id !== product.id);
-      saveUserProducts(userProducts);
+      try {
+        await NoesisAPI.deleteKit(product.apiId);
+      } catch (err) {
+        showToast(err.status === 0 ? translations[lang2].err_network : (err.message || translations[lang2].err_network));
+        return;
+      }
 
       if (typeof removeFromCart === 'function') removeFromCart(product.id);
 
       modal.classList.remove('show');
       document.body.style.overflow = '';
-      populateCategoryFilter();
-      populateUniversityFilter();
-      refreshGrid(false);
+      await loadApiKits();
       showToast(translations[lang2].delete_success);
     };
   }
@@ -985,17 +1025,17 @@ function renderCart({ pulse = false } = {}) {
       const row = document.createElement('div');
       row.className = 'cart-item';
       row.innerHTML = `
-        <div class="cart-item-img"><img src="${info.image}" alt="${info.title}" onerror="this.style.opacity=0"></div>
+        <div class="cart-item-img"><img src="${escapeHTML(info.image)}" alt="${escapeHTML(info.title)}" onerror="this.style.opacity=0"></div>
         <div class="cart-item-info">
-          <span class="cart-item-name">${info.title}</span>
+          <span class="cart-item-name">${escapeHTML(info.title)}</span>
           <span class="cart-item-price">${formatPrice(info.price * qty)}</span>
           <div class="cart-item-qty">
-            <button type="button" class="qty-btn" data-action="minus" data-key="${key}" aria-label="-">−</button>
+            <button type="button" class="qty-btn" data-action="minus" data-key="${escapeHTML(key)}" aria-label="-">−</button>
             <span class="qty-value">${qty}</span>
-            <button type="button" class="qty-btn" data-action="plus" data-key="${key}" aria-label="+">+</button>
+            <button type="button" class="qty-btn" data-action="plus" data-key="${escapeHTML(key)}" aria-label="+">+</button>
           </div>
         </div>
-        <button type="button" class="cart-item-remove" data-action="remove" data-key="${key}" aria-label="Eliminar">
+        <button type="button" class="cart-item-remove" data-action="remove" data-key="${escapeHTML(key)}" aria-label="Eliminar">
           <i class="fa-solid fa-trash"></i>
         </button>
       `;
@@ -1201,8 +1241,36 @@ function showPublishError(message) {
   publishForm.classList.add('publish-shake');
 }
 
+// Reduce la foto antes de enviarla (máx. 900 px, JPEG) para que la
+// publicación sea liviana: una foto de celular puede pesar varios MB.
+function fileToResizedDataURL(file, maxSize = 900, quality = 0.82) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reject;
+    reader.onload = () => {
+      const original = reader.result;
+      const img = new Image();
+      img.onerror = () => resolve(original);
+      img.onload = () => {
+        const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext && canvas.getContext('2d');
+        if (!ctx) return resolve(original);
+        ctx.fillStyle = '#ffffff'; // fondo blanco para PNG con transparencia
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.src = original;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 if (publishForm) {
-  publishForm.addEventListener('submit', (e) => {
+  publishForm.addEventListener('submit', async (e) => {
     e.preventDefault();
 
     const lang = localStorage.getItem('noesis_lang') || 'es';
@@ -1228,37 +1296,21 @@ if (publishForm) {
 
     const includesList = includesRaw.split('\n').map(s => s.trim()).filter(Boolean);
 
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const imageDataUrl = ev.target.result;
+    const submitBtn = publishForm.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
 
-      const newProduct = {
-        id: 'u_' + Date.now().toString(36),
-        name: { es: name, en: name },
-        image: imageDataUrl,
-        gallery: [imageDataUrl],
-        price,
-        condition,
-        category: selectedCategory,
-        postedAt: new Date().toISOString(),
-        includes: { es: includesList, en: includesList },
-        seller: { name: user.name, university: user.university, location: user.location },
-        ownerEmail: user.email,
-        createdAt: new Date().toISOString()
-      };
-
-      const userProducts = loadUserProducts();
-      userProducts.push(newProduct);
-      saveUserProducts(userProducts);
-
+    try {
+      const image = await fileToResizedDataURL(file);
+      await NoesisAPI.createKit({ name, price, condition, category: selectedCategory, includes: includesList, image });
+      await loadApiKits();
       publishModal.classList.remove('show');
       document.body.style.overflow = '';
-      populateCategoryFilter();
-      populateUniversityFilter();
-      refreshGrid(false);
       showToast(translations[lang].publish_success);
-    };
-    reader.readAsDataURL(file);
+    } catch (err) {
+      showPublishError(err.status === 0 ? translations[lang].err_network : (err.message || translations[lang].publish_err_required));
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
   });
 }
 
@@ -1358,21 +1410,48 @@ const savedLang = localStorage.getItem('noesis_lang') || 'es';
 setLanguage(savedLang);
 
 // -----------------------------------------------
-// SESIÓN SIMULADA (localStorage)
+// SESIÓN (token del backend)
 // -----------------------------------------------
-(function syncUserNavIcon() {
+function syncUserNavIcon() {
   const userNavBtn = document.getElementById('userNavBtn');
   if (!userNavBtn) return;
+  const loggedIn = !!getCurrentUser();
+  userNavBtn.href = loggedIn ? 'perfil.html' : 'login.html';
+  userNavBtn.title = loggedIn ? 'Mi perfil' : 'Iniciar sesión / Registrarse';
+}
+syncUserNavIcon();
+
+// -----------------------------------------------
+// CARGA DE DATOS DEL SERVIDOR
+// La página se ve de inmediato con el catálogo de ejemplo y,
+// cuando llegan los kits del servidor, se vuelve a pintar.
+// -----------------------------------------------
+async function loadApiKits() {
   try {
-    const session = JSON.parse(localStorage.getItem('noesis_session'));
-    const users = JSON.parse(localStorage.getItem('noesis_users')) || [];
-    const loggedIn = session && users.some(u => u.email === session.email);
-    userNavBtn.href = loggedIn ? 'perfil.html' : 'login.html';
-    userNavBtn.title = loggedIn ? 'Mi perfil' : 'Iniciar sesión / Registrarse';
+    apiKits = (await NoesisAPI.getKits()).map(mapApiKit);
   } catch {
-    userNavBtn.href = 'login.html';
+    apiKits = []; // sin conexión: queda solo el catálogo de ejemplo
   }
-})();
+  populateCategoryFilter();
+  populateUniversityFilter();
+  refreshGrid(false);
+  updateBellUI(countNewListingsSince(lastVisitDate));
+  renderCart(); // por si hay kits del carrito que ya se pueden resolver
+}
+
+async function initApiData() {
+  const kitsLoad = loadApiKits();
+  if (NoesisAPI.getToken()) {
+    try {
+      NoesisAPI.cacheUser(await NoesisAPI.me()); // confirma que el token sigue vigente
+    } catch { /* token vencido: api.js ya cerró la sesión */ }
+  }
+  syncUserNavIcon();
+  await kitsLoad;
+  refreshGrid(false); // ahora que se conoce al usuario, marca "Tuyo" en sus kits
+  updateBellUI(countNewListingsSince(lastVisitDate));
+}
+initApiData();
 
 // -----------------------------------------------
 // NAVBAR: sombra al hacer scroll
